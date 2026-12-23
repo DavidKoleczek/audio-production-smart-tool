@@ -1,0 +1,104 @@
+---
+smart_tool_format: 1
+name: audio-production
+version: 0.1.0
+description: >-
+  Audio creation and editing workspace
+use_cases:
+  - >-
+    Make sound effects from a description, with an agent that uses ElevenLabs and saves them into the project
+  - >-
+    Play a project's audio, such as music, voice, and sound effects, several files side by side
+  - >-
+    Record everything the computer plays, or a microphone, into the project
+  - >-
+    Read an audio file's duration and waveform
+platforms:
+  - linux
+  - macos
+  - windows
+requires:
+  - name: codex-sign-in
+    purpose: >-
+      The Codex CLI signed in with ChatGPT or an API key, and audio-production installed with the codex extra, for the
+      codex agent provider. Without it, model-backed capabilities cannot run through codex.
+    optional: true
+    install: https://developers.openai.com/codex/auth
+  - name: claude-credentials
+    purpose: >-
+      ANTHROPIC_API_KEY, or a cloud provider's credentials, and audio-production installed with the claude extra, for
+      the claude agent provider. Without them, model-backed capabilities cannot run through claude.
+    optional: true
+    install: https://code.claude.com/docs/en/agent-sdk/quickstart
+  - name: elevenlabs-sign-in
+    purpose: >-
+      Each agent provider signed in once to ElevenLabs's MCP server, for making audio with ElevenLabs.
+      `audio-production list-audio-providers` says which are and names the commands that sign in.
+    optional: true
+    install: https://elevenlabs.io/docs/eleven-api/resources/mcp-server
+---
+
+Makes sound effects from a description, records the computer's audio or a microphone, and plays a project's audio files in an app.
+
+## When to use it
+
+- The user wants sound effects made and saved into their project.
+- The user wants to record what their computer plays, or a microphone.
+- The user wants to see, listen to, or compare the audio files in a project.
+- The user wants to rename, move, copy, delete, or bring in audio files.
+
+It does not currently make music or speech, or edit audio.
+
+## Setup
+
+Before the first sound effect on a machine, run `list-agent-providers` and `list-audio-providers`.
+Making sound effects needs one agent provider that is installed and signed in to ElevenLabs. The user runs the sign-in commands, since they open a browser.
+
+## Making sound effects
+
+Use `produce-sfx`. Describe the sound the user wants and any details, such as its duration, in plain words. 
+Its agent knows how to prompt ElevenLabs, makes the sounds, and checks them, so do not write the ElevenLabs prompt yourself.
+Pass each file the user gives for it, such as an image, a script, or a clip, with `--reference`.
+One request can ask for several sounds. To change a sound, run `produce-sfx` again and say what to change: its agent remembers the conversation.
+
+Do not use `create-elevenlabs-sfx` in its place as it is used internally by `produce-sfx`. You can use it if the user gives the exact prompt or asks for no agent.
+
+Every take is charged to the user's ElevenLabs account. When a run fails, read why before running it again.
+
+## Recording
+
+Use `record-audio`, and `list-recording-devices` for the microphones it can record. Record only when the user asked for it.
+On Windows, a recording of the computer has a track for each program that played in it. `save-track` saves one as a file.
+The user can also record in the app, with the buttons beside its tabs or its hotkeys.
+
+## Organizing audio
+
+Use `move-audio`, `copy-audio`, `delete-audio`, and the folder commands in place of the shell's own.
+They keep a sound linked to the chat and the prompt that made it, so the user can still have it changed. What they delete goes to the system's trash.
+If files were moved without them, run `relink-audio`.
+
+## Showing audio to the user
+
+`app` serves the app in a browser, and `mcp` serves it in a host that renders MCP Apps.
+`open-tab` chooses what the app shows. It does not open the app.
+
+`produce-sfx` shows each sound it makes in a tab. Do the same with other audio you make, bring in, or change for the user:
+
+- `list-tabs` prints the open tabs and the audio in each.
+- When the audio goes with the clips of an open tab, add it there with `open-tab --tab <id> --add --audio <name>`.
+- When it goes with none of them, open a new tab named for what it is.
+
+## Where the audio is
+
+Every capability works in a workspace, the top-level directory of the user's project: the working directory, or the one `--workspace` names. 
+The audio is kept in its `.audio-production`, and the tool's data for it in `.audio-production/.agents`. 
+An audio file is named by its path in `.audio-production`, such as `footsteps/gravel.wav`.
+
+The tool reads `.wav`, `.mp3`, `.flac`, `.ogg`, `.oga`, `.opus`, `.m4a`, `.aac`, `.aiff`, `.aif`, and `.wma` files.
+It decodes them with ffmpeg, which comes with the tool, so there is nothing to install.
+
+## Using it as a library
+
+Use the Python library, `audio_production.lib`, instead of the CLI to write a script, such as one that makes many sounds, or to integrate the tool into an app. 
+It has every capability except `mcp`, and returns typed results.
+Each capability's `--help` has a Python example, and `lib.py` has the signatures.

@@ -1,0 +1,7 @@
+# Written by audio-production. A project commits this file and the records of what made its audio, which is what is
+# needed to make the audio again. The rest changes as the tool is used and names this machine.
+*
+!/.gitignore
+!/sfx/
+!/sfx/records/
+!/sfx/records/**

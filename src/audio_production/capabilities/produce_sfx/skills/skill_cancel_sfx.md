@@ -1,0 +1,26 @@
+`cancel-sfx` stops an agent `produce-sfx` started in a workspace, from any process. The process running the agent
+stops it within a second or so, and the run ends as `cancelled`. What the agent saved is kept. Takes ElevenLabs already
+started are still made and charged, and stay on their nodes.
+
+```bash
+audio-production cancel-sfx
+audio-production cancel-sfx --run 20261221-142301-a1b2c3
+```
+
+```python
+from audio_production.lib import cancel_sfx
+
+cancel_sfx()
+```
+
+## Arguments
+
+- `--workspace`: The top-level directory of the user's project, whose `.audio-production` holds the audio. Defaults
+  to the working directory.
+- `--run` (library: `run_id`): The run's ID, which `produce-sfx` and `read-sfx-activity` print. Needed only when
+  several agents are working in the workspace.
+
+## Result
+
+Prints nothing and exits 0 once the run is asked to stop. `read-sfx-activity` shows when it has. Exits 1 when the run
+is not going.

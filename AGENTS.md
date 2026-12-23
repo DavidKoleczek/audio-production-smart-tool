@@ -1,0 +1,98 @@
+This is a workspace for working on the Audio Production Smart Tool.
+It is a Smart Tool that must conform to Microsoft's [Amplifier Smart Tool Spec](https://github.com/microsoft/amplifier-smart-tools).
+
+## Orientation
+
+- If not already, set up the environment by following CONTRIBUTING.md. It also has every command for linting, formatting, type checking, and testing.
+- After making changes, `prek run --all-files` and `uv run pytest` must pass before the work is done. The slow tests should only be run when the changes touch that code. You do not need to run the conformance kit after everything is already setup.
+- `docs/00-vision.md` is the source of truth for what this tool is and is not, and `docs/03-library.md` (with `docs/features/`) for what it exposes. Then `docs/01-index.md`, `README.md`, and `CONTRIBUTING.md`, then the rest of `docs/`. They are written for people and stay concise. Do not change the vision without the user's consent.
+- The library is the tool. Every capability lives in the library and is reachable from `lib.py`. The CLI and any other surface are thin wrappers: argument parsing and I/O conventions, then a call into the library. Capability that exists only in a wrapper is a defect.
+- Each domain capability lives in `capabilities/<name>/`, with its prompts and templates anywhere under that folder. `lib.py` imports it and is the only place that does. `core/` holds only what every smart tool has: the manifest and the skill.
+- A capability is its code, a row in `CAPABILITIES`, and a `skill_<capability>.md` anywhere under `capabilities/<name>/` carrying its arguments, a worked invocation, and its expected result. `<command> --help` renders that skill, `<command> -h` stays the terse generated summary, and the tool's own skill stays a router pointing at both.
+- Failures typically name what went wrong and how to fix it - but you should not go overboard with this. These should be surfaced when the library or other surface is used. Listing all possible failures in skills or docs is not appropriate. The caller is usually an agent.
+- The `Repository` URL under `[project.urls]` in `pyproject.toml` is the tool's canonical source: `--help` carries it, so an agent that can run the tool but not read its files still finds the docs, and every install instruction in `README.md`, `SMART_TOOL.md`, and the skill is built on it.
+- Never modify this file unless explicitly told.
+
+## General Development Practices
+
+- Make sure any comments in code are necessary. A necessary comment captures intent that cannot be encoded in names, types, or structure. Comments should be reserved for the "why", only used to record rationale, trade-offs, links to specs/papers, or non-obvious domain insights. They should add signal that code cannot.
+- You must *ALWAYS* match the existing style of documentation and code of the project.
+- When writing documentation
+  - Keep it concise
+  - No emojis or em dashes.
+  - For numbered list, number each element with "1." to make it easier to reorder later.
+  - Don't use tables unless asked for.
+  - Avoid using bolding or italics.
+  - Write like a reference manual, such as the README of a project in `reference/`. State what a thing returns, requires, or does, in plain sentences.
+    - Use the standard term for a thing. Do not paraphrase it.
+    - Do not write literary sentences.
+    - Leave out what the reader already assumes.
+    - Do not paste whole data structures, or example code that only prints fields. Give the signature and list what the result includes.
+    - Put rules, sources, and requirements in short lists instead of paragraphs.
+- Prefer to use characters that can be typed on a standard keyboard (limit use of fancy arrows, etc unless required or asked for)
+- Never do any git operations (staging, committing, pushing, branches, etc.) without the user explicitly asking.
+- Commit messages are short, like the existing history. Never credit yourself in a commit, as a co-author or in the message.
+- Do not read into too much what files I have open or what lines I am highlighting.
+- Comments, docs, and anything committed should state rationale and facts only. No internal details, plans, chat messages, and so forth.
+
+## Python Development Instructions
+
+- This is a production-grade Python project using `uv` as the package and project manager. You must *always* follow best Python practices.
+  - To figure out how `uv` works, start by using `uv --help`.
+- Make sure any comments in code are necessary. A necessary comment captures intent that cannot be encoded in names, types, or structure. Comments should be reserved for the "why", only used to record rationale, trade-offs, links to specs/papers, or non-obvious domain insights. They should add signal that code cannot.
+- The current code in the package should be treated as an example of high quality code. Make sure to follow its style and tackle issues in similar ways where appropriate.
+- Don't generate characters that a user could not type on a standard keyboard like fancy arrows (layout trees are fine)
+- Anything is possible. Do not blame external factors after something doesn't work on the first try. Instead, investigate and test assumptions through debugging through first principles.
+- `ty` by Astral is used for type checking. Always add appropriate type hints such that the code would pass ty's type check.
+- Follow the Google Python Style Guide.
+- NEVER add imports to __init__.py files. Leave them empty unless absolutely necessary.
+- Always prefer pathlib for dealing with files. Use `Path.open` instead of `open`.
+- When using pathlib, **always** Use `.parents[i]` syntax to go up directories instead of using `.parent` multiple times.
+- When writing tests, use pytest and pytest-asyncio.
+- Write few tests, each one walking a whole behavior the way a caller would and asserting everything that matters along the way. Before adding a test, extend the one that already sets up the same thing. NEVER write a test per assertion, a test that restates a constant, a type, or a default, or a test of something a broader test already exercises. Go through the public surface, and reach for a unit test only for logic that surface cannot get to.
+- Prefer using loguru for logging instead of the built-in logging module. Do not add logging unless requested.
+- NEVER use `# type: ignore`. It is better to leave the issue and have the user work with you to fix it.
+- Don't put types in quotes unless it is absolutely necessary to avoid circular imports and forward references.
+- When adding new dependencies, you **must** use `uv add <package>`. AFTER that, update the `pyproject.toml` to follow the convention for versions like the other dependencies.
+- To learn about how packages work, you should read from the relevant source code. This is especially important when determining which types to use.
+- Run `prek run --all-files` when you are done with code changes and fix everything it reports; it runs the lock, lint, format, and type checks.
+- NEVER add a bare `*,` keyword-only marker to a function signature. Write plain positional-or-keyword parameters and call them by keyword.
+
+## Key Files
+
+@CONTRIBUTING.md
+@docs/00-vision.md
+
+## References
+
+`reference/` holds the repositories to read rather than recall while developing this tool.
+They are shallow clones of the main branch only, always gitignored, and never discovered by tests, formatters, or type checks.
+`uv run setup-for-dev.py` clones any that are missing, so a fresh clone of this repository recovers them.
+The repositories are (add to the list as more are needed, the one exception to modifying this file):
+
+- https://github.com/microsoft/amplifier-smart-tools
+- https://github.com/DavidKoleczek/image-design-smart-tool
+- https://github.com/DavidKoleczek/3d-modeling-smart-tool
+- https://github.com/microsoft/amplifier-smart-tool-creator
+- https://github.com/microsoft/amplifier-smart-tool-reality-check
+- https://github.com/DavidKoleczek/reference-store
+- https://github.com/colombod/amplifier-smart-tools-audio
+- https://github.com/DavidKoleczek/my-design-systems - use `technical-pastel/` for this tool's look
+- https://github.com/modelcontextprotocol/python-sdk
+- https://github.com/modelcontextprotocol/ext-apps - MCP extensions, including MCP Apps
+
+### Agent Skills
+
+See [reference/agent-skills/README.md](reference/agent-skills/README.md) for what each source covers, download dates, and repository revisions.
+
+- https://github.com/agentskills/agentskills - the Agent Skills specification and its authoring guides in `reference/agent-skills/agentskills/`
+- https://github.com/anthropics/skills - Anthropic's skills, including skill-creator, in `reference/agent-skills/skills/`
+- Anthropic's and OpenAI's pages on writing skills in `reference/agent-skills/anthropic/` and `reference/agent-skills/openai/`
+
+### ElevenLabs
+
+See [reference/elevenlabs/README.md](reference/elevenlabs/README.md) for download dates, repository revisions, and links to the hosted MCP and Flows guides.
+
+- https://github.com/elevenlabs/plugin - official coding agent plugin in `reference/elevenlabs/plugin/`
+- https://github.com/elevenlabs/skills - official skills for sound effects, music, speech, and other audio tasks in `reference/elevenlabs/skills/`
+- https://elevenlabs.io/docs/llms.txt - documentation index mirrored at `reference/elevenlabs/docs/llms.txt` alongside the downloaded Markdown pages

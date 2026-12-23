@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "audio-production": { "command": "uv", "args": ["run", "audio-production", "mcp"] }
+  }
+}

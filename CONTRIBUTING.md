@@ -1,0 +1,172 @@
+# Contributing to Audio Production
+
+## Development Setup
+
+### Prerequisites
+
+Install:
+
+- [Git](https://git-scm.com/)
+- [uv](https://docs.astral.sh/uv/getting-started/installation/): Manages Python environments
+- [prek](https://github.com/j178/prek): Used for precommit hooks. Recommended to install through PyPI/uv with `uv tool install prek`. Use `uv tool upgrade prek` to update it.
+- [Node.js](https://nodejs.org/) 22+ and [pnpm](https://pnpm.io/installation)
+- [Codex CLI](https://github.com/openai/codex) [signed in](https://developers.openai.com/codex/auth) with ChatGPT or an API key, for model-backed features through the `codex` agent provider.
+- [`ANTHROPIC_API_KEY` or a cloud provider's credentials](https://code.claude.com/docs/en/agent-sdk/quickstart), for model-backed features through the `claude` agent provider.
+- An [ElevenLabs](https://elevenlabs.io) account, signed in to from each agent provider once, to make audio with ElevenLabs. `uv run audio-production list-audio-providers` names the commands.
+
+The tests fake the agent providers and ElevenLabs, so they need none of the last three. The dev dependency group installs both agent providers' SDKs.
+
+### Initial Setup
+
+1. Clone this repository and change into it.
+
+1. Run the development installation script (sets up the uv env, precommit hooks, the app's dependencies, and the `reference/` clones):
+
+   ```bash
+   uv run setup-for-dev.py
+   ```
+
+### Essential Development Commands
+
+*Commands should be run from the repository root, unless otherwise specified.*
+
+#### Precommit hooks
+
+Setup precommit hooks:
+
+```bash
+prek install
+```
+
+Run precommit hooks manually:
+
+```bash
+prek run --all-files
+```
+
+#### Python Library Development
+
+Create uv virtual environment and install dependencies:
+
+```bash
+uv sync --frozen --all-groups
+```
+
+To update dependencies and the lock file:
+
+```bash
+uv sync -U --all-groups
+```
+
+Lint code:
+
+```bash
+uv run ruff check --fix --config pyproject.toml
+```
+
+Format code (also formats code blocks in .md files):
+
+```bash
+uv run ruff format --config pyproject.toml
+```
+
+Type check:
+
+```bash
+uv run ty check .
+```
+
+Run tests:
+
+```bash
+uv run pytest
+```
+
+They run in parallel. A new test that starts a process or waits out real time gets a marker registered in `pyproject.toml` with the code it covers, and that marker goes in the `-m "not (...)"` of `addopts`, so it runs only when named:
+
+```bash
+uv run pytest -m <marker>              # one marker's tests
+uv run pytest -m ""                    # every test
+uv run pytest -n 0 tests/test_skill.py # in one process, as for a debugger
+```
+
+The `detached` marker's tests start a run in a process of its own, and the `mcp_process` marker's start one of the tool's MCP servers as a process.
+
+The `recorder` marker's tests make recordings in a process of their own, from a fake source. The `sound_card` marker's test records what the computer plays for half a second, and deletes it. The `system_hotkeys` marker's test takes the F24 key from Windows for a moment, and presses it. In every other test the hotkeys are faked.
+
+The `browser` marker has one test. It opens the compiled app in Chrome, which must be installed, and checks that the committed build starts, reaches its server, and plays a file. It is a smoke test and stays one test: the view's behavior is not tested there.
+
+#### App Development
+
+`app/` holds the app's frontend, Vite, TypeScript, React, and Tailwind, in two builds:
+
+- The MCP App view, entry `mcp_app.html`, compiled to the single file `src/audio_production/capabilities/app/static/view/mcp_app.html`, which hosts load as one resource.
+- The browser host page and its sandbox proxy, plain TS in `app/host/`, compiled to `src/audio_production/capabilities/app/static/host/`. They render the view the way any MCP Apps host does, for agents that can't embed it.
+
+Both are vendored, so the tool installs and runs with no Node present.
+The `app-lint`, `app-format`, `app-typecheck`, and `app-build` precommit hooks each run one step through `uv run build-app.py` whenever `app/` changes: with pnpm present it installs and runs that step; without pnpm it says so and passes.
+
+The tools the view calls are the rows of `VIEW_TOOLS` in `src/audio_production/capabilities/app/view_tools.py`, each with what it takes and returns. The `app-types` hook writes the view's TypeScript types for them to `app/src/connection/api.gen.ts` whenever they or `schemas.py` change, and needs no Node. Change a tool in `view_tools.py`, never in the generated file.
+
+The design tokens, light and dark, live in `app/src/styles/theme.css`, and `app/src/styles/index.css` maps them into Tailwind, so classes name only tokens.
+
+Install dependencies (also done by `setup-for-dev.py` when pnpm is present):
+
+```bash
+pnpm --dir app install --frozen-lockfile
+```
+
+Serve the app on its own, then rebuild whichever side changed and reload the browser, since the server reads both on every request:
+
+```bash
+uv run audio-production app --port 5199
+
+# Host page or sandbox
+pnpm --dir app build
+
+# View
+pnpm --dir app build:view
+```
+
+Lint, format, and type check:
+
+```bash
+pnpm --dir app check
+```
+
+Write the view's types again after changing a tool it calls:
+
+```bash
+uv run build-app.py types
+```
+
+Check and compile both into the package, then commit them:
+
+```bash
+uv run build-app.py
+```
+
+#### Sample audio
+
+The repository is its own workspace for trying the app: put audio files in `.audio-production/` at its root, which is gitignored, and open the app on the repository:
+
+```bash
+uv run audio-production app --port 5199 --workspace .
+```
+
+#### Dependencies
+
+`.agents/skills/dependency-update/SKILL.md` updates the Python and app dependencies and the pnpm the app pins, within their cooldown and caps. Ask an agent to run the dependency-update skill. It is marked internal, so `npx skills add` leaves it out for people installing the tool's skill.
+
+#### References
+
+`reference/` holds gitignored clones of the repositories worth reading while developing this tool. `uv run setup-for-dev.py` clones any that are missing and moves the rest to the latest commit of their branch, keeping local edits.
+
+#### Conformance
+
+Run the spec's [conformance kit](https://github.com/microsoft/amplifier-smart-tools/tree/main/conformance) against this repository.
+The outer `uv run` puts this project's `audio-production` on `PATH` for the kit to invoke; the inner one runs the kit with its own inline dependencies:
+
+```bash
+uv run -- uv run --no-project https://raw.githubusercontent.com/microsoft/amplifier-smart-tools/main/conformance/run.py .
+```

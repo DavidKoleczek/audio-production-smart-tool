@@ -1,0 +1,21 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "App on this repository",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "audio_production.cli",
+            "args": ["app", "--port", "5199", "--workspace", "."],
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "Tests in the current file",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "pytest",
+            "args": ["-n", "0", "-m", "", "${file}"],
+            "console": "integratedTerminal"
+        }
+    ]
+}

@@ -1,0 +1,29 @@
+# Documentation
+
+Documentation for Audio Production, an audio creation and editing workspace exposed as a Python library, CLI, and MCP App.
+
+- [Vision](00-vision.md): What Audio Production is, its goals, and its principles.
+- [Getting started](02-getting-started.md): Install the tool, sign in to providers, open the app, and make a first sound effect.
+
+## Features
+
+Each feature page covers behavior, Python library API, and CLI commands for that area.
+
+- [Sound effects](features/sound-effects.md): Agent-driven and direct ElevenLabs generation, chats, references, flows, retakes, and credits.
+- [Recording](features/recording.md): Recording computer audio and microphones, per-program tracks on Windows, and saving tracks.
+- [App](features/app.md): Browser and MCP App views, playback, workspace switching, chat references, hotkeys, and shortcuts.
+- [Tabs](features/tabs.md): Organizing audio in tabs, programmatic tab control, new marks, and live sync.
+- [Audio management](features/audio-management.md): Listing, waveforms, importing, moving, copying, deleting, folders, and relinking.
+- [Workspaces](features/workspaces.md): How projects store audio in `.audio-production/`, supported formats, and decoding.
+- [Providers](features/providers.md): Agent providers (Codex and Claude), intelligence models, hearing, and ElevenLabs MCP sign-in.
+
+## Interfaces and internals
+
+- [Library overview](03-library.md): Python conventions (`audio_production.lib`), error handling, function directory, and manifest/skill helpers.
+- [CLI overview](04-cli.md): Help, version, shared flags, exit codes, and command directory.
+- [MCP App reference](05-mcp-app.md): The app's MCP server tools, view-only tools, chunked audio resources, and error reasons.
+- [Storage](06-storage.md): Every file and directory written in a workspace, user config, state, and temp folders.
+
+## Development
+
+- [Contributing](../CONTRIBUTING.md): Development setup, test markers, frontend builds, and conformance checks.

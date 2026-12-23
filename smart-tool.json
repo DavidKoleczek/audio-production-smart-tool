@@ -1,0 +1,5 @@
+{
+  "manifest": "src/audio_production/SMART_TOOL.md",
+  "cli_argv": ["audio-production"],
+  "deterministic_smoke": ["manifest"]
+}
