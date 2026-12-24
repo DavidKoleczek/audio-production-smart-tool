@@ -1,105 +1,138 @@
 <h1 align="center">Audio Production Smart Tool</h1>
 
-<p align="center">Audio creation and editing workspace.</p>
+<p align="center">Make sound effects, record audio, and manage your project's audio in one workspace.</p>
 
-This is a [Smart Tool](https://github.com/microsoft/amplifier-smart-tools) which is a library with a thin CLI over it.
+Audio Production is a [Smart Tool](https://github.com/microsoft/amplifier-smart-tools) that you can easily use from a coding agent or through the bundled app.
+
+## Quickstart
+
+1. Ask your agent:
+
+   > Go to https://github.com/DavidKoleczek/audio-production-smart-tool and install it.
+
+   On Windows, you can just install the [desktop app](https://github.com/DavidKoleczek/audio-production-smart-tool/releases/latest).
+
+   If your agent renders [MCP Apps](https://github.com/modelcontextprotocol/ext-apps), it also registers `audio-production mcp` so the app can open inline.
+
+2. Then ask for the sounds you want:
+
+   > Make a heavy wooden door slamming shut, about 1.5 seconds long, and open it in the app.
+
+   > Record my computer audio so I can save a clip from my game.
+
+   > Import the clips in ~/samples and open them in a tab so I can compare them.
+
+## How it works
+
+Every command works in a workspace (the top-level directory of your project) and keeps audio files in `.audio-production/`.
+Chat history, metadata, and per-program tracks live in `.audio-production/.agents/`, gitignored except for sound records so provenance stays with the project.
+
+- Sound effects: `produce-sfx` runs an agent (via the [OpenAI Codex SDK](https://github.com/openai/codex/tree/main/sdk/python) or [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-python)) in your workspace. Describe what you want and optionally attach reference files; the agent writes prompts for [ElevenLabs](https://elevenlabs.io) or [ChatGPT Sound](https://help.openai.com/en/articles/20001764-generating-sound-in-chatgpt-and-codex), generates and checks takes, saves them into `.audio-production/`, and opens them in an app tab. Follow-up requests continue the same chat to refine takes. When you already have a prompt, `create-elevenlabs-sfx` and `create-chatgpt-sfx` generate directly with no agent.
+- Recording: `record-audio` captures computer playback (Windows and Linux, with per-program tracks on Windows) or a microphone into `.audio-production/`.
+- App: Browse workspace files, play waveforms side by side in tabs, record audio, and chat to generate sounds. It runs in a browser, inline in hosts that render [MCP Apps](https://github.com/modelcontextprotocol/ext-apps), or from the Windows system tray, and updates live as an agent or CLI command works.
+
+## Command line
+
+Launch the app from any directory:
+
+```bash
+# Serve the app in your browser (reopens the last workspace, or pass --workspace <dir>)
+audio-production app
+
+# Serve the app over stdio for an MCP App host (see audio-production mcp --help)
+audio-production mcp
+```
+
+Workspace commands (default to the current directory, or pass `--workspace <dir>`):
+
+```bash
+# Make sound effects with an agent (ElevenLabs by default, or --audio-provider chatgpt)
+audio-production produce-sfx "A heavy wooden door slamming shut." --duration-seconds 1.5
+
+# Make one sound effect from your own prompt with no agent (or use create-chatgpt-sfx)
+audio-production create-elevenlabs-sfx --name doors/slam --prompt "Heavy wooden door slamming shut"
+
+# Record computer playback or a microphone
+audio-production record-audio --source computer
+
+# Import existing audio files or folders into the workspace
+audio-production import-audio ~/Music/theme.wav --folder library
+```
+
+Run `audio-production -h` for every command, or `audio-production <command> --help` for full usage.
+Every capability except `mcp` is also available in Python through `audio_production.lib`.
 
 ## Installation
 
-### Windows App
+### Windows app
 
-Download the latest [AudioProductionSetup.exe](https://github.com/DavidKoleczek/audio-production-smart-tool/releases/latest) and open it. It installs the tool, keeps it updated, and adds a tray icon. See [Windows app](docs/07-windows-app.md).
+Download [AudioProductionSetup.exe](https://github.com/DavidKoleczek/audio-production-smart-tool/releases/latest) to install the tool, the skill, and a tray app with updates and global recording hotkeys (see [Windows app](docs/07-windows-app.md)). For more info see [07-windows-app.md](./docs/07-windows-app.md)
 
-### Manual Install
+### Manual install
 
 Prerequisites:
+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/)
-- For the model-backed capabilities, one of:
-  - `codex` agent provider: the [Codex CLI](https://github.com/openai/codex) signed in with ChatGPT or an API key. See [authentication](https://developers.openai.com/codex/auth).
-  - `claude` agent provider: `ANTHROPIC_API_KEY`, or any of its other supported modes of [authentication](https://code.claude.com/docs/en/agent-sdk/quickstart).
-- For making audio with ElevenLabs, an [ElevenLabs](https://elevenlabs.io) account, which the agent provider signs in to once through ElevenLabs's [MCP server](https://elevenlabs.io/docs/eleven-api/resources/mcp-server). No API key is needed.
-- (Optional) Install the Smart Tools skill so your agent knows about Smart Tools: `npx skills add microsoft/amplifier-smart-tools`
+- [Node.js](https://nodejs.org/), for the `npx skills` commands
+- For model-backed sound effects, at least one agent provider:
+  - `codex`: the [Codex CLI](https://github.com/openai/codex) signed in with ChatGPT or an API key. See [authentication](https://developers.openai.com/codex/auth).
+  - `claude`: `ANTHROPIC_API_KEY`, or another supported [Claude Agent SDK authentication](https://code.claude.com/docs/en/agent-sdk/quickstart) method.
+- For generating audio:
+  - [ElevenLabs](https://elevenlabs.io): an account signed in once through ElevenLabs's [MCP server](https://elevenlabs.io/docs/eleven-api/resources/mcp-server). No API key is needed.
+  - ChatGPT Sound: the `codex` extra, Codex signed in with ChatGPT, and the Sound plugin enabled.
 
-ffmpeg comes with the tool.
+ffmpeg comes with the tool. Recording, playback, and organizing audio need no agent provider or audio account.
 
-To get started:
+Install the Agent Skill and the CLI:
 
 ```bash
-# Install the Agent Skill so your agent knows about it.
+# Install the Agent Skill so your coding agent knows how to use it
 npx skills add DavidKoleczek/audio-production-smart-tool
-# Install the tool with both agent providers, or with one by using [codex] or [claude] in place of [all]
+
+# Install the CLI with both agent providers (or [codex], [claude], or no extra)
 uv tool install "audio-production[all] @ git+https://github.com/DavidKoleczek/audio-production-smart-tool"
-# Check that the agent providers are signed in, and sign one in to ElevenLabs
+
+# Check provider sign-in, and sign in to ElevenLabs if using it
 audio-production list-agent-providers
-audio-production sign-in-audio-provider --agent-provider codex
+audio-production list-audio-providers
+audio-production sign-in-audio-provider
 ```
 
-To use it as a library:
+If your agent renders [MCP Apps](https://github.com/modelcontextprotocol/ext-apps), register `audio-production mcp` as an MCP server (`audio-production mcp --help` has the configuration).
+Optionally install the Smart Tools skill so your agent knows about Smart Tools: `npx skills add microsoft/amplifier-smart-tools`.
+
+### Python library
 
 ```bash
 uv add "audio-production[all] @ git+https://github.com/DavidKoleczek/audio-production-smart-tool"
 ```
 
-The Windows app updates from its tray icon, and is uninstalled from Windows' installed apps. Otherwise, to update:
+### Update and uninstall
+
+The Windows app updates from its tray icon or settings, and uninstalls from Windows' installed apps. Otherwise:
 
 ```bash
+# Update
 npx skills update audio-production   # add -g for global installs
 uv tool upgrade audio-production
-```
 
-To uninstall:
-
-```bash
+# Uninstall
 npx skills remove audio-production   # add -g for global installs
 uv tool uninstall audio-production
 ```
 
-## Interface
+## Documentation
 
-Each command works in a workspace, the top-level directory of your project: the working directory, or the one `--workspace` names. The audio is kept in its `.audio-production`. The app can be started from anywhere.
-
-```bash
-# Run the app in background on your system at http://127.0.0.1:8792
-# PowerShell (Windows)
-Start-Process audio-production -ArgumentList "app", "--port", "8792" -WindowStyle Hidden
-# Stop it on PowerShell
-Stop-Process -Id (Get-NetTCPConnection -LocalPort 8792 -State Listen).OwningProcess
-
-# bash (macOS, Linux)
-nohup audio-production app --port 8792 > /dev/null 2>&1 &
-# Stop it on bash
-pkill -f "audio-production app --port 8792"
-
-# Serve the app as an MCP App
-audio-production mcp
-# Serve the app in the browser
-audio-production app
-
-# Make sound effects with an agent and ElevenLabs, saved into the workspace
-audio-production produce-sfx "A heavy wooden door slamming shut." --duration-seconds 1.5
-# Give the agent files to work from
-audio-production produce-sfx "The door in this picture." --reference door.png
-# Make one sound effect from a prompt of your own, with no agent
-audio-production create-elevenlabs-sfx --name doors/slam --prompt "Heavy wooden door slamming shut, deep resonant thud" --duration-seconds 1.5
-
-# Record everything the computer plays, or a microphone
-audio-production record-audio --source computer
-audio-production record-audio --source microphone
-# Save one process's audio as a file of its own
-audio-production save-track --recording "recordings/PC 1.flac" --track Edge
-
-# The audio files in the workspace
-audio-production list-audio
-# One file's duration and waveform
-audio-production view-audio --name music/theme.wav
-# Bring audio files, or whole folders of them, into the workspace
-audio-production import-audio ~/Music/theme.wav ~/samples --folder library
-# Rename a sound, which stays linked to the chat and the prompt that made it
-audio-production move-audio --name doors/slam.mp3 --new-name doors/heavy-slam.mp3
-```
-
-See the [documentation index](docs/01-index.md), the [CLI overview](docs/04-cli.md), and the [library overview](docs/03-library.md).
+- [Documentation index](docs/01-index.md): All guides, feature pages, and references.
+- [Getting started](docs/02-getting-started.md): Walkthrough from install to your first sound effect.
+- [CLI overview](docs/04-cli.md): Flags, exit codes, and full command directory.
+- [Library overview](docs/03-library.md): Python API conventions and function directory.
+- [Windows app](docs/07-windows-app.md): Desktop installer, tray icon, and updates.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for details on how to set up your development environment.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and test commands.
+
+## License
+
+[MIT](LICENSE).

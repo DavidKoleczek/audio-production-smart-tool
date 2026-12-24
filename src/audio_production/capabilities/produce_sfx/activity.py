@@ -1,17 +1,22 @@
-"""Read what the agents that make a workspace's sound effects did: their runs, the events, and the calls they made."""
+"""Read what the agents that make a workspace's sound effects did: their runs, the events, the calls they made, and the
+files they were given to work from."""
 
 from pathlib import Path
 from typing import NamedTuple
 
-from audio_production.capabilities.produce_sfx import calls, chats, flows
-from audio_production.capabilities.produce_sfx.naming import sound_name
-from audio_production.capabilities.produce_sfx.store import Located, located
+from audio_production.capabilities.produce_sfx import chats
+from audio_production.capabilities.produce_sfx.providers import elevenlabs_flows
+from audio_production.capabilities.produce_sfx.storage import calls
+from audio_production.capabilities.produce_sfx.storage.files import Located, located, sound_name
 from audio_production.schemas import RunEvent, RunRecord, SfxActivity, SfxCall
+from audio_production.shared.audio import moves
 from audio_production.shared.audio.store import found
-from audio_production.shared.runs import store
+from audio_production.shared.runs import references, steering, store
 from audio_production.shared.runs.requests import invalid
 
 CURSOR_SEPARATOR = ","
+# How many are returned, the latest.
+USED = 50
 
 
 def read_sfx_activity(workspace: Path | None = None, after: str | None = None) -> SfxActivity:
@@ -28,10 +33,38 @@ def read_sfx_activity(workspace: Path | None = None, after: str | None = None) -
         events=events,
         calls=[_with_files_there(call, there) for call in ledger.calls],
         chat_names=chats.names(place.folder),
-        flow=flows.current(place.folder),
+        flow=elevenlabs_flows.current(place.folder),
         credits=ledger.credits,
         cursor=cursor,
     )
+
+
+def used_references(workspace: Path) -> list[Path]:
+    """What the requests and messages in the workspace gave an agent, the latest first, each once, of what is still
+    there."""
+    place = located(workspace)
+    names = found(place.root, place.data).names
+    used: list[Path] = []
+    copies: set[tuple[str, int]] = set()
+    for run in reversed(store.load_runs(place.folder)):
+        run_folder = store.run_folder(place.folder, run.id)
+        told = [kept for message in steering.sent(run_folder) for kept in message.references]
+        kept = [*run.request.get("references", []), *told]
+        for path in reversed(references.files(run_folder, kept, place.workspace)):
+            audio = references.audio_name(path, place.workspace)
+            if audio is not None:
+                now = audio if audio in names else moves.name_now(place.data, audio, names)
+                if now is not None and place.root / now not in used:
+                    used.append(place.root / now)
+            elif path.is_file():
+                # A file given to several runs is copied into each, so it counts once, by its name and size.
+                copy = (path.name.lower(), path.stat().st_size)
+                if copy not in copies:
+                    copies.add(copy)
+                    used.append(path)
+        if len(used) >= USED:
+            break
+    return used[:USED]
 
 
 class RunActivity(NamedTuple):
@@ -93,5 +126,9 @@ def _with_files_there(call: SfxCall, there: set[str]) -> SfxCall:
         deleted = take.deleted or (not files and bool(take.files))
         takes.append(take.model_copy(update={"files": files, "deleted": deleted}))
     files = [file for take in takes for file in take.files]
-    label = call.label if call.label is None else sound_name(call.label, files)
+    label = (
+        call.label
+        if call.label is None
+        else sound_name(call.label, files, ".wav" if call.audio_provider == "chatgpt" else ".mp3")
+    )
     return call.model_copy(update={"takes": takes, "label": label})

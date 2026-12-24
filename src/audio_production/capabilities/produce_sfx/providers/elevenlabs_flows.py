@@ -1,19 +1,25 @@
-"""The workspace's flow in ElevenLabs as code works on it: the flow new sounds go on, and a node for each sound, laid
-out in rows."""
+"""The ElevenLabs flows a workspace's sound effects are made on: which there are, kept in flows.json, where the last one is
+the one new sounds go on, and a node on it for each sound, laid out in rows."""
 
 import contextlib
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
-from audio_production.capabilities.produce_sfx import calls, flows
-from audio_production.capabilities.produce_sfx.calls import Position
-from audio_production.capabilities.produce_sfx.store import Located
+from audio_production.capabilities.produce_sfx.storage import calls
+from audio_production.capabilities.produce_sfx.storage.calls import Position
+from audio_production.capabilities.produce_sfx.storage.files import Located
 from audio_production.intelligence.interface import McpCall
 from audio_production.schemas import SFX_MODELS, AudioProductionError, SfxFlow, SfxParameters
+from audio_production.shared.files import locked, read_atomically, write_atomically
 
+FLOWS = "flows.json"
+FLOW_URL = "https://elevenlabs.io/app/flows/{flow_id}"
+NODE_URL = FLOW_URL + "?node={node_id}"
+# A flow is named after its workspace's folder, so the person finds it among their flows in ElevenLabs.
+NAME = "{workspace} (Audio Production)"
 # The sounds are laid out in rows of this many, so the flow grows down and a row fits a window without scrolling across:
 # a node is some 480 wide with its ports. It is about 240 tall with one take, and each more take adds about 60.
 COLUMNS = 4
@@ -22,6 +28,13 @@ ROW_HEIGHT = 520
 # How far under the lowest node ElevenLabs puts a new one, at most. It leaves room for a tall node until the flow was
 # opened in a browser, which measures the nodes.
 ELEVENLABS_GAP = 700
+
+
+class Flows(BaseModel):
+    """flows.json: every flow made for the workspace, oldest first."""
+
+    flows: list[SfxFlow] = Field(default_factory=list)
+    leave: bool = Field(default=False, description="Whether the next sound makes a new flow, as the person asked")
 
 
 class Sound(NamedTuple):
@@ -39,9 +52,43 @@ class Canvas(NamedTuple):
     labels: dict[str, str]
 
 
+def current(folder: Path) -> SfxFlow | None:
+    """The flow new sounds go on, or None when the next sound makes one."""
+    kept = _load(folder)
+    return kept.flows[-1] if kept.flows and not kept.leave else None
+
+
+def leave(folder: Path) -> None:
+    """Leave the flow new sounds go on, so the next sound makes a new one."""
+    path = folder / FLOWS
+    with locked(path):
+        write_atomically(path, _load(folder).model_copy(update={"leave": True}).model_dump_json(indent=2))
+
+
+def keep(folder: Path, flow_id: str, name: str, created: datetime) -> SfxFlow:
+    """Keep the flow as the one new sounds go on."""
+    flow = SfxFlow(id=flow_id, name=name, url=FLOW_URL.format(flow_id=flow_id), created=created)
+    path = folder / FLOWS
+    with locked(path):
+        flows = [each for each in _load(folder).flows if each.id != flow_id]
+        write_atomically(path, Flows(flows=[*flows, flow]).model_dump_json(indent=2))
+    return flow
+
+
+def name_for(workspace: Path, folder: Path) -> str:
+    """What the workspace's next flow is called: after its folder, numbered from the second on."""
+    name = NAME.format(workspace=workspace.name)
+    made = len(_load(folder).flows)
+    return f"{name} {made + 1}" if made else name
+
+
+def node_url(flow_id: str, node_id: str) -> str:
+    return NODE_URL.format(flow_id=flow_id, node_id=node_id)
+
+
 async def opened(elevenlabs: McpCall, place: Located, new_flow: bool) -> Canvas:
     """The flow new sounds go on, made when there is none yet, when ElevenLabs no longer has it, or when `new_flow`."""
-    kept = None if new_flow else flows.current(place.folder)
+    kept = None if new_flow else current(place.folder)
     if kept is not None:
         try:
             read = await elevenlabs("creative_get_flow", {"flow_id": kept.id})
@@ -51,9 +98,9 @@ async def opened(elevenlabs: McpCall, place: Located, new_flow: bool) -> Canvas:
         else:
             nodes = [node for node in calls.dicts(read.get("nodes")) if node.get("model_id") in SFX_MODELS]
             return Canvas(kept, {str(node.get("id")): str(node.get("label") or "") for node in nodes})
-    name = flows.name_for(place.workspace, place.folder)
+    name = name_for(place.workspace, place.folder)
     made = await elevenlabs("creative_create_flow", {"name": name})
-    return Canvas(flows.keep(place.folder, _id(made, "flow_id"), name, datetime.now(UTC)), {})
+    return Canvas(keep(place.folder, _id(made, "flow_id"), name, datetime.now(UTC)), {})
 
 
 async def sound_of(elevenlabs: McpCall, canvas: Canvas, node_id: str) -> Sound:
@@ -66,7 +113,7 @@ async def sound_of(elevenlabs: McpCall, canvas: Canvas, node_id: str) -> Sound:
     )
 
 
-async def change(elevenlabs: McpCall, canvas: Canvas, node_id: str, label: str, sound: Sound) -> None:
+async def change_node(elevenlabs: McpCall, canvas: Canvas, node_id: str, label: str, sound: Sound) -> None:
     """Make the node one for `sound`, labeled `label`. It keeps its takes."""
     arguments: dict[str, Any] = {
         "flow_id": canvas.flow.id,
@@ -80,7 +127,9 @@ async def change(elevenlabs: McpCall, canvas: Canvas, node_id: str, label: str, 
     await elevenlabs("creative_update_node", arguments)
 
 
-async def add(elevenlabs: McpCall, folder: Path, canvas: Canvas, label: str, sound: Sound) -> tuple[str, SfxParameters]:
+async def add_node(
+    elevenlabs: McpCall, folder: Path, canvas: Canvas, label: str, sound: Sound
+) -> tuple[str, SfxParameters]:
     """Add a node for the sound in the next place on the flow, and return its id and the parameters it has, with
     ElevenLabs's defaults for those the sound leaves out."""
     arguments: dict[str, Any] = {
@@ -170,3 +219,10 @@ def _parameters(given: object) -> SfxParameters:
             continue
         kept[name] = given.get(name)
     return SfxParameters(**kept)
+
+
+def _load(folder: Path) -> Flows:
+    try:
+        return Flows.model_validate_json(read_atomically(folder / FLOWS))
+    except (OSError, ValueError):
+        return Flows()

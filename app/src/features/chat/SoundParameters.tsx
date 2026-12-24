@@ -4,10 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Segmented } from "@/components/ui/segmented";
 import { ValueField } from "@/components/ui/value-field";
-import type { SfxParameters } from "@/connection/api";
+import type { AppSfxPicks, SfxParameters } from "@/connection/api";
+import { DURATIONS } from "@/features/chat/calls";
 
-// What ElevenLabs takes for a sound effect, which the tool checks again when a request is sent.
-const DURATION = { min: 0.5, max: 30, step: 0.5, start: 2 };
 const INFLUENCE = { min: 0, max: 1, step: 0.05, start: 0.3 };
 
 /** One thing a sound is made with: its name, then what picks it. */
@@ -84,9 +83,11 @@ function Optional({
  * it loops. Auto leaves one to the agent.
  */
 export function SoundParameters({
+  provider,
   value,
   onChange,
 }: {
+  provider: AppSfxPicks["audio_provider"];
   value: SfxParameters;
   onChange: (change: Partial<SfxParameters>) => void;
 }) {
@@ -97,15 +98,17 @@ export function SoundParameters({
         measure="Seconds"
         value={value.duration_seconds}
         onChange={(duration_seconds) => onChange({ duration_seconds })}
-        range={DURATION}
+        range={DURATIONS[provider]}
       />
-      <Optional
-        label="Influence"
-        measure="0 to 1"
-        value={value.prompt_influence}
-        onChange={(prompt_influence) => onChange({ prompt_influence })}
-        range={INFLUENCE}
-      />
+      {provider === "elevenlabs" && (
+        <Optional
+          label="Influence"
+          measure="0 to 1"
+          value={value.prompt_influence}
+          onChange={(prompt_influence) => onChange({ prompt_influence })}
+          range={INFLUENCE}
+        />
+      )}
       <ParameterRow label="Loop">
         <Segmented
           label="Loop"

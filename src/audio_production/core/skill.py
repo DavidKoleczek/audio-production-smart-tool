@@ -111,7 +111,7 @@ CAPABILITIES = (
     ),
     Capability(
         "produce-sfx",
-        "Make sound effects with an agent that works ElevenLabs: it writes the prompts, makes the sounds, and saves "
+        "Make sound effects with an agent and ElevenLabs or ChatGPT: it writes the prompts, makes the sounds, and saves "
         "them.",
         model_backed=True,
         skill="capabilities/produce_sfx/skills/skill_produce_sfx.md",
@@ -121,6 +121,12 @@ CAPABILITIES = (
         "Make one sound effect in ElevenLabs from the user's prompt, or retake one, and save it.",
         model_backed=False,
         skill="capabilities/produce_sfx/skills/skill_create_elevenlabs_sfx.md",
+    ),
+    Capability(
+        "create-chatgpt-sfx",
+        "Make a WAV sound effect with the ChatGPT Sound plugin from a finished prompt, or retake one.",
+        model_backed=False,
+        skill="capabilities/produce_sfx/skills/skill_create_chatgpt_sfx.md",
     ),
     Capability(
         "steer-sfx",
@@ -142,7 +148,7 @@ CAPABILITIES = (
     ),
     Capability(
         "read-sfx-activity",
-        "Read what the agents making sound effects did: their runs, the events, and the ElevenLabs calls.",
+        "Read what the agents making sound effects did: their runs, the events, and the audio provider calls.",
         model_backed=False,
         skill="capabilities/produce_sfx/skills/skill_read_sfx_activity.md",
     ),

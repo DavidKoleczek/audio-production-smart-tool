@@ -15,7 +15,7 @@ import type {
 import { useActivity } from "@/features/chat/activity";
 import { AgentRows } from "@/features/chat/AgentPicker";
 import type { Agent } from "@/features/chat/agents";
-import type { Reference } from "@/features/chat/chat";
+import type { Reference, SoundSettings } from "@/features/chat/chat";
 import { PromptPicker } from "@/features/chat/PromptPicker";
 import { earlierPrompts } from "@/features/chat/prompts";
 import { ReferenceChips } from "@/features/chat/ReferenceChips";
@@ -33,6 +33,7 @@ export function NewChatForm({
   agent,
   models,
   picks,
+  onPick,
   sfx,
   newFlow,
   flow,
@@ -54,6 +55,7 @@ export function NewChatForm({
   agent: Agent | null;
   models: IntelligenceModels | null;
   picks: AppSfxPicks;
+  onPick: (change: Partial<SoundSettings>) => void;
   /** The models sounds are made with; null until read. */
   sfx: SfxModels | null;
   newFlow: boolean;
@@ -96,7 +98,13 @@ export function NewChatForm({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex flex-col gap-1.5 border-b border-line p-3">
           <AgentRows agent={agent} models={models} />
-          <SoundRows picks={picks} sfx={sfx} newFlow={newFlow} flow={flow} />
+          <SoundRows
+            picks={picks}
+            onPick={onPick}
+            sfx={sfx}
+            newFlow={newFlow}
+            flow={flow}
+          />
         </div>
         <Section
           title="Prompt"

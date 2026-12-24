@@ -21,8 +21,9 @@ Inside each workspace `<workspace>/.audio-production/`:
 
 - `records/<name>.json`: Provenance record for each saved sound effect (`prompt`, `parameters`, `model`, `duration_seconds`, `flow_id`, `node_id`, `session_id`, `generation_id`, `credits`, `saved`). Tracked by git (not gitignored).
 - `runs.json`: Index of every agent run in the workspace (`status`, `session_id`, `chat`, `pid`, timestamps, `usage`, `error`).
-- `runs/<run_id>/`: Per-run directory containing `events.jsonl`, steering/cancel message files, `references/` (copies of external files attached to the run or steering messages), and `process.log` for detached runs.
-- `calls.json`: History of ElevenLabs calls, pending takes to save, flow node positions, download links, take file sizes and SHA-256 hashes, and last-read account credits.
+- `runs/<run_id>/`: Per-run directory containing `events.jsonl` (each text of a tool call over 10,000 characters is cut to its start and end), steering/cancel message files, `references/` (copies of external files attached to the run or steering messages), and `process.log` for detached runs.
+- `calls.json`: History of provider calls, pending takes, private Sound task IDs for recovery, file sizes and SHA-256 hashes. Includes ElevenLabs flow node positions, download links and last-read credits.
+- `sound/<generation_id>.dat` holds the private continuation data for a Sound take. The generation ID is local to the tool. Signed Sound URLs are never stored.
 - `chats.json`: Custom chat names keyed by the first run ID of each chat.
 - `flows.json`: ElevenLabs flows created for the workspace; the last entry receives new sounds.
 - `sessions/`: Saved agent session state for resuming conversations in the workspace.
@@ -55,7 +56,7 @@ Stored in the `audio-production` subfolder of the platform state directory:
 
 Files:
 
-- `claude/mcp-tools.json`: Cached MCP server tool names used by the `claude` agent provider so it can hide ElevenLabs tools at startup.
+- `claude/`: Where the `claude` agent provider registers the ElevenLabs MCP server to sign in to it, and the skills its agents load.
 
 ## Temporary directories
 

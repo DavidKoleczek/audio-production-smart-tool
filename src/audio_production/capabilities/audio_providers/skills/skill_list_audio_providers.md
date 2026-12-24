@@ -1,6 +1,4 @@
-`list-audio-providers` lists the services agents make audio with, which is ElevenLabs, and whether each agent provider
-is signed in to each. Agents reach a service only through its MCP server. It connects to each to ask, so it takes a few
-seconds.
+`list-audio-providers` checks access to ElevenLabs through each agent provider and to the ChatGPT Sound plugin through Codex. The Codex connection serves both agents.
 
 ```bash
 audio-production list-audio-providers
@@ -26,6 +24,8 @@ One line per audio provider with its MCP server, then one per agent provider: si
 or why it was not asked.
 
 ```
+- chatgpt: MCP server connector_openai_audiogen
+  - codex: signed in
 - elevenlabs: MCP server https://api.elevenlabs.io/v1/mcp
   - codex: signed in
   - claude: not signed in. Sign in with `audio-production sign-in-audio-provider --audio-provider elevenlabs --agent-provider claude`

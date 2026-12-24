@@ -1,4 +1,4 @@
-"""The ElevenLabs calls that made a workspace's sound effects, kept in calls.json: each run of a node, its takes, what
+"""The provider calls that made a workspace's sound effects, kept in calls.json: each run of a node, its takes, what
 they cost, where the nodes are on their flows, and the account's credits."""
 
 from collections.abc import Callable
@@ -11,17 +11,19 @@ from typing import Any, NamedTuple
 
 from pydantic import BaseModel, Field
 
-from audio_production.schemas import SfxCall, SfxCredits, SfxStatus, SfxTake
+from audio_production.schemas import AudioProvider, SfxCall, SfxCredits, SfxStatus, SfxTake
 from audio_production.shared.audio.names import moved_path, within
 from audio_production.shared.files import locked, read_atomically, write_atomically
 from audio_production.shared.runs import store
 
 CALLS = "calls.json"
 # The tool's own command that makes the calls, which an agent runs in its shell.
-COMMAND = "create-elevenlabs-sfx"
+COMMANDS: dict[AudioProvider, str] = {"elevenlabs": "create-elevenlabs-sfx", "chatgpt": "create-chatgpt-sfx"}
+# Names the run an agent works for to the commands it runs, so a call is kept as that run's.
+RUN_VARIABLE = "AUDIO_PRODUCTION_SFX_RUN"
 # What ElevenLabs calls a take that ended without a sound.
 FAILED_STATUSES = ("failed", "error", "errored", "cancelled", "canceled")
-NOT_ASKED = "The agent's run ended before ElevenLabs was asked for the sound."
+NOT_ASKED = "The agent's run ended before the provider was asked for the sound."
 
 
 class Position(BaseModel):
@@ -37,7 +39,9 @@ class Unsaved(BaseModel):
     let go of it."""
 
     pid: int | None
+    began: datetime | None = Field(default=None, description="When that process began on it")
     request: dict[str, Any]
+    tasks: dict[str, str] = Field(default_factory=dict, description="Private Sound task IDs by local take ID")
 
 
 class Content(BaseModel):
@@ -103,7 +107,8 @@ def begun(folder: Path, call: SfxCall, request: dict[str, Any], name: str) -> Sf
             ledger.calls.append(kept := call)
         if not kept.takes:
             kept.time, kept.status, kept.error = datetime.now(UTC), "running", None
-        ledger.unsaved[kept.id] = Unsaved(pid=os.getpid(), request=request)
+        unsaved = ledger.unsaved.setdefault(kept.id, Unsaved(pid=None, request=request))
+        unsaved.pid, unsaved.began = os.getpid(), datetime.now(UTC)
         _link(ledger, kept, commands, name)
         return kept
 
@@ -125,6 +130,40 @@ def started(folder: Path, call: SfxCall, name: str) -> SfxCall:
     return _change(folder, change)
 
 
+def submitted(folder: Path, call_id: str, generation: str, task: str) -> None:
+    def change(ledger: Ledger) -> None:
+        ledger.unsaved[call_id].tasks[generation] = task
+
+    _change(folder, change)
+
+
+def forgotten(folder: Path, call_id: str, generation: str) -> None:
+    """Drop the task of a take that Sound does not know, so the same request makes the take anew."""
+
+    def change(ledger: Ledger) -> None:
+        ledger.unsaved[call_id].tasks.pop(generation, None)
+
+    _change(folder, change)
+
+
+def update_take(folder: Path, call_id: str, take: SfxTake, error: str | None = None) -> SfxCall:
+    """Update one take without replacing files that were moved while another take was being made."""
+
+    def change(ledger: Ledger) -> SfxCall:
+        call = _call(ledger, call_id)
+        current = next((each for each in call.takes if each.generation_id == take.generation_id), None)
+        if current is None:
+            call.takes.append(take)
+        else:
+            current.status, current.duration_seconds = take.status, take.duration_seconds
+        call.error = error
+        call.status = status(call)
+        call.finished = datetime.now(UTC) if call.status in ("completed", "failed") else None
+        return call
+
+    return _change(folder, change)
+
+
 def left(folder: Path, call_id: str) -> None:
     """Note that this process no longer works on the call, so the same request goes on with what it has not saved."""
 
@@ -135,15 +174,16 @@ def left(folder: Path, call_id: str) -> None:
     _change(folder, change)
 
 
-def refused(folder: Path, call_id: str, why: str) -> None:
-    """Note why a call ended before ElevenLabs started any take of it."""
+def refused(folder: Path, call_id: str, why: str) -> SfxCall:
+    """Note why a call ended before its first take, or its next one, was started, and return it."""
 
-    def change(ledger: Ledger) -> None:
+    def change(ledger: Ledger) -> SfxCall:
         call = _call(ledger, call_id)
         call.error = why
         call.status = status(call)
+        return call
 
-    _change(folder, change)
+    return _change(folder, change)
 
 
 def checked(folder: Path, call_id: str, result: dict[str, Any]) -> SfxCall:
@@ -331,7 +371,7 @@ def _commands(folder: Path, run_id: str | None) -> dict[str, str]:
         if event.data["kind"] == "tool_call":
             arguments = data.get("arguments")
             command = arguments.get("command") if isinstance(arguments, dict) else None
-            if isinstance(command, str) and COMMAND in command:
+            if isinstance(command, str) and any(name in command for name in COMMANDS.values()):
                 commands[str(data.get("tool_call_id"))] = command
         elif event.data["kind"] == "tool_result":
             commands.pop(str(data.get("tool_call_id")), None)

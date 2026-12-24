@@ -1,10 +1,11 @@
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import type { SfxCall } from "@/connection/api";
 import { callName, type CallEdit } from "@/features/chat/calls";
+import type { SoundSettings } from "@/features/chat/chat";
 import { dropEdit } from "@/features/chat/generating";
 import { SfxCallEditor } from "@/features/chat/SfxCallEditor";
 
-/** An ElevenLabs call in full, with its prompt and parameters open to change. */
+/** A provider call in full, with its prompt and parameters open to change. */
 export function SfxCallDialog({
   call,
   onClose,
@@ -14,7 +15,7 @@ export function SfxCallDialog({
   /** The call to show; null while the dialog is closed. */
   call: SfxCall | null;
   onClose: () => void;
-  onInsert: (message: string) => void;
+  onInsert: (message: string, settings: SoundSettings) => void;
   onGenerate: (call: SfxCall, edit: CallEdit) => Promise<void>;
 }) {
   return (
@@ -32,7 +33,11 @@ export function SfxCallDialog({
         subtitle={
           call && (
             <span className="flex gap-3">
-              <span>ElevenLabs</span>
+              <span>
+                {call.audio_provider === "chatgpt"
+                  ? "ChatGPT Sound"
+                  : "ElevenLabs"}
+              </span>
               <span className="truncate">{callName(call)}</span>
               <span>{call.status}</span>
             </span>

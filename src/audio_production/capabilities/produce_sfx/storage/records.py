@@ -1,17 +1,64 @@
-"""Keep each sound with what made it, which is its call to ElevenLabs, and through that its chat, and its record, as its
-file is renamed, moved, copied, and deleted, by the tool or outside it."""
+"""The record of what made each sound, and keeping it and the sound's provider call, and through that its chat, with the
+file as it is renamed, moved, copied, and deleted, by the tool or outside it."""
 
 from collections import defaultdict
 import contextlib
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
-from audio_production.capabilities.produce_sfx import calls, saving
-from audio_production.capabilities.produce_sfx.calls import Content, content_of
-from audio_production.capabilities.produce_sfx.store import Located, located
-from audio_production.schemas import AudioMove, AudioProductionError, AudioRelinking, SfxRecord
+from audio_production.capabilities.produce_sfx.storage import calls
+from audio_production.capabilities.produce_sfx.storage.calls import Content, content_of
+from audio_production.capabilities.produce_sfx.storage.files import Located, located
+from audio_production.schemas import AudioMove, AudioProductionError, AudioRelinking, SfxParameters, SfxRecord
 from audio_production.shared.audio.names import moved_path, within
 from audio_production.shared.audio.store import found
-from audio_production.shared.files import replace, write_atomically
+from audio_production.shared.files import read_atomically, replace, write_atomically
+
+RECORDS = "records"
+
+
+def record_of(
+    name: str, duration: float, made: calls.Made | None, session_id: str | None, generation_id: str | None
+) -> SfxRecord:
+    """The record of the audio file `name`, saved now from the take `generation_id`, which `made` made."""
+    return SfxRecord(
+        name=name,
+        audio_provider=made.call.audio_provider if made else "elevenlabs",
+        model=made.call.model if made else None,
+        prompt=made.call.prompt if made else None,
+        parameters=made.call.parameters if made else SfxParameters(),
+        duration_seconds=round(duration, 3),
+        credits=made.take.credits if made else None,
+        flow_id=made.call.flow_id if made else None,
+        node_id=made.call.node_id if made else None,
+        session_id=session_id,
+        generation_id=generation_id,
+        saved=datetime.now(UTC),
+    )
+
+
+def keep_record(folder: Path, record: SfxRecord) -> None:
+    path = record_path(folder, record.name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_atomically(path, record.model_dump_json(indent=2))
+
+
+def record_path(folder: Path, name: str) -> Path:
+    return folder / RECORDS / f"{name}.json"
+
+
+def recorded(folder: Path) -> list[str]:
+    """The names of the audio files there is a record of, whether or not they are still there."""
+    records = folder / RECORDS
+    return [path.relative_to(records).as_posix().removesuffix(".json") for path in records.rglob("*.json")]
+
+
+def record_named(folder: Path, name: str) -> SfxRecord | None:
+    """The record of what made the audio file `name`, or None when there is none."""
+    try:
+        return SfxRecord.model_validate_json(read_atomically(record_path(folder, name)))
+    except (OSError, ValueError):
+        return None
 
 
 def follow_move(name: str, new_name: str, workspace: Path | None = None) -> None:
@@ -20,20 +67,20 @@ def follow_move(name: str, new_name: str, workspace: Path | None = None) -> None
     if not place.folder.is_dir():
         return
     calls.moved(place.folder, name, new_name)
-    names = saving.recorded(place.folder)
+    names = recorded(place.folder)
     moving = [each for each in names if within(each, name)]
     if name.casefold() != new_name.casefold():
         # What was kept for files that had these names and are no longer there.
         _forget([each for each in names if within(each, new_name) and each not in moving], place.folder)
     for each in moving:
         to = moved_path(each, name, new_name)
-        path, target = saving.record_path(place.folder, each), saving.record_path(place.folder, to)
+        path, target = record_path(place.folder, each), record_path(place.folder, to)
         target.parent.mkdir(parents=True, exist_ok=True)
         replace(path, target)
-        record = saving.record(place.folder, to)
+        record = record_named(place.folder, to)
         if record is not None:
             write_atomically(target, record.model_copy(update={"name": to}).model_dump_json(indent=2))
-    _clear_empty(place.folder / saving.RECORDS)
+    _clear_empty(place.folder / RECORDS)
 
 
 def follow_copy(name: str, new_name: str, workspace: Path | None = None) -> None:
@@ -43,9 +90,9 @@ def follow_copy(name: str, new_name: str, workspace: Path | None = None) -> None
         return
     unlink(new_name, workspace)
     calls.copied(place.folder, name, new_name)
-    record = saving.record(place.folder, name)
+    record = record_named(place.folder, name)
     if record is not None:
-        saving.keep_record(place.folder, record.model_copy(update={"name": new_name}))
+        keep_record(place.folder, record.model_copy(update={"name": new_name}))
 
 
 def unlink(name: str, workspace: Path | None = None) -> None:
@@ -54,7 +101,7 @@ def unlink(name: str, workspace: Path | None = None) -> None:
     place = located(workspace)
     if place.folder.is_dir():
         calls.unlinked(place.folder, name)
-        _forget([each for each in saving.recorded(place.folder) if within(each, name)], place.folder)
+        _forget([each for each in recorded(place.folder) if within(each, name)], place.folder)
 
 
 def relink(likely: list[str] | None = None, workspace: Path | None = None) -> AudioRelinking:
@@ -105,8 +152,8 @@ def relink(likely: list[str] | None = None, workspace: Path | None = None) -> Au
 def _generations(place: Located) -> dict[str, str | None]:
     """Each sound's file, there or not, with the generation id of the take it was saved from, when that is known."""
     generations: dict[str, str | None] = {}
-    for name in saving.recorded(place.folder):
-        record = saving.record(place.folder, name)
+    for name in recorded(place.folder):
+        record = record_named(place.folder, name)
         generations[name] = record.generation_id if record is not None else None
     for call in calls.load(place.folder).calls:
         for take in call.takes:
@@ -170,25 +217,25 @@ def _link(place: Located, name: str, generation: str, content: Content) -> bool:
     known here."""
     made = calls.saved(place.folder, generation, name, content)
     if made is not None:
-        record = saving.record_of(name, made.take.duration_seconds or 0, made, made.take.session_id, generation)
+        record = record_of(name, made.take.duration_seconds or 0, made, made.take.session_id, generation)
     else:
         record = _recorded_as(place, generation)
     if record is None:
         return False
-    saving.keep_record(place.folder, record.model_copy(update={"name": name}))
+    keep_record(place.folder, record.model_copy(update={"name": name}))
     return True
 
 
 def _recorded_as(place: Located, generation: str) -> SfxRecord | None:
     """The record of another file of the take."""
-    records = (saving.record(place.folder, name) for name in saving.recorded(place.folder))
+    records = (record_named(place.folder, name) for name in recorded(place.folder))
     return next((record for record in records if record is not None and record.generation_id == generation), None)
 
 
 def _forget(names: list[str], folder: Path) -> None:
     for name in names:
-        saving.record_path(folder, name).unlink(missing_ok=True)
-    _clear_empty(folder / saving.RECORDS)
+        record_path(folder, name).unlink(missing_ok=True)
+    _clear_empty(folder / RECORDS)
 
 
 def _clear_empty(records: Path) -> None:

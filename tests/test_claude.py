@@ -27,15 +27,17 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
-from audio_production.intelligence import claude as adapter
-from audio_production.intelligence.claude import ClaudeIntelligence, FolderSessionStore, account_sign_in
+from audio_production.intelligence.claude import connections, setup
+from audio_production.intelligence.claude import run as running
+from audio_production.intelligence.claude.connections import account_sign_in
+from audio_production.intelligence.claude.run import ClaudeIntelligence
+from audio_production.intelligence.claude.setup import FolderSessionStore
 from audio_production.intelligence.schemas import AgentEvent, AgentRequest, McpServer
 from audio_production.schemas import AudioProductionError
-from audio_production.shared import config
 
 SESSION = "fake-session"
 MODEL = "claude-sonnet-5-5"
-REMOTE = McpServer(name="elevenlabs", url="https://example.test/mcp", enabled_tools=["account_get_usage"])
+REMOTE = McpServer(name="elevenlabs", url="https://example.test/mcp")
 LOCAL = McpServer(name="listen", command=["python", "-m", "listen"])
 
 
@@ -54,6 +56,10 @@ def model_usage(cost: float) -> ModelUsage:
 
 def init() -> SystemMessage:
     return SystemMessage(subtype="init", data={"session_id": SESSION})
+
+
+def thinking_tokens(count: int, added: int) -> SystemMessage:
+    return SystemMessage(subtype="thinking_tokens", data={"estimated_tokens": count, "estimated_tokens_delta": added})
 
 
 def echo(sent: dict[str, Any]) -> UserMessage:
@@ -182,13 +188,14 @@ class FakeWorld:
 
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch) -> Callable[..., FakeWorld]:
-    monkeypatch.setattr(adapter, "MCP_POLL_SECONDS", 0)
+    monkeypatch.setattr(connections, "MCP_POLL_SECONDS", 0)
     # Whether this machine has Git Bash would otherwise decide the shell a run gets on Windows.
-    monkeypatch.setattr(adapter, "git_bash", lambda: Path("C:/Program Files/Git/bin/bash.exe"))
+    monkeypatch.setattr(setup, "git_bash", lambda: Path("C:/Program Files/Git/bin/bash.exe"))
 
     def install(*scripts: Script) -> FakeWorld:
         fake = FakeWorld(*scripts)
-        monkeypatch.setattr(adapter, "ClaudeSDKClient", fake.client)
+        for module in (running, connections):
+            monkeypatch.setattr(module, "ClaudeSDKClient", fake.client)
         return fake
 
     return install
@@ -199,32 +206,27 @@ def request(workspace: Path, **fields: Any) -> AgentRequest:
     return AgentRequest(prompt="Do the work.", workspace=workspace, **fields)
 
 
-async def collect(run: adapter.ClaudeRun) -> list[AgentEvent]:
+async def collect(run: running.ClaudeRun) -> list[AgentEvent]:
     return [each async for each in run.events()]
 
 
-async def until_message(run: adapter.ClaudeRun, text: str) -> None:
+async def until_message(run: running.ClaudeRun, text: str) -> None:
     async for each in run.events():
         if each.kind == "message" and each.text == text:
             return
 
 
-def tools(*names: str) -> list[dict[str, str]]:
-    return [{"name": name} for name in names]
-
-
-async def test_a_run_gets_its_workspace_skills_and_mcp_servers_with_only_the_enabled_tools_shown(
+async def test_a_run_gets_its_workspace_skills_and_mcp_servers_connected(
     world: Callable[..., FakeWorld], tmp_path: Path
 ) -> None:
     skills, bin_directory, work = tmp_path / "skills", tmp_path / "bin", tmp_path / "work"
     (skills / "prompting").mkdir(parents=True)
     (skills / "prompting" / "SKILL.md").write_text("A skill.", encoding="utf-8")
     work.mkdir()
-    fake = world(answers("done"), answers("again"))
-    listed = tools("account_get_usage", "agents_create", "voices_list")
+    fake = world(answers("done"))
     fake.servers = {
-        "elevenlabs": [{"status": "pending"}, {"status": "connected", "tools": listed}],
-        "listen": [{"status": "connected", "tools": tools("listen")}],
+        "elevenlabs": [{"status": "pending"}, {"status": "connected"}],
+        "listen": [{"status": "connected"}],
     }
     sent = request(
         work,
@@ -236,42 +238,36 @@ async def test_a_run_gets_its_workspace_skills_and_mcp_servers_with_only_the_ena
     )
 
     first = await (await ClaudeIntelligence().start(sent)).result()
-    second = await (await ClaudeIntelligence().start(sent)).result()
 
-    assert (first.text, first.error, first.session_id, second.text) == ("done", None, SESSION, "again")
-    # The first time, the server's tools are not yet known, so Claude Code starts again to hide those it lists.
-    seeing_all, hiding, remembering = fake.options
-    hidden = ["mcp__elevenlabs__agents_create", "mcp__elevenlabs__voices_list"]
-    assert (seeing_all.disallowed_tools, hiding.disallowed_tools, remembering.disallowed_tools) == ([], hidden, hidden)
-    assert fake.calls == ["connect"] * 3
-    assert (fake.disconnected, fake.interrupted) == (3, 0)
-    assert (config.state_directory() / "claude" / adapter.MCP_TOOLS_FILE).is_file()
+    assert (first.text, first.error, first.session_id) == ("done", None, SESSION)
+    assert fake.calls == ["connect"]
+    assert (fake.disconnected, fake.interrupted) == (1, 0)
 
-    options = remembering
+    [options] = fake.options
     assert options.cwd == work.resolve()
     assert options.model == MODEL
-    assert options.tools == [*adapter.TOOLS, "Skill"]
-    assert options.permission_mode == "bypassPermissions"
+    assert options.tools == [*setup.TOOLS, "Skill"]
+    assert options.permission_mode == "auto"
     assert options.effort == "max"
     assert options.thinking == {"type": "adaptive", "display": "summarized"}
     assert options.extra_args == {"replay-user-messages": None}
-    assert options.max_buffer_size == adapter.MAX_MESSAGE_BYTES
+    assert options.max_buffer_size == setup.MAX_MESSAGE_BYTES
     assert options.mcp_servers == {
         "elevenlabs": {"type": "http", "url": "https://example.test/mcp"},
         "listen": {"type": "stdio", "command": "python", "args": ["-m", "listen"]},
     }
     assert options.strict_mcp_config is False
-    assert options.env == {**adapter.TELEMETRY_OFF, "PATH": options.env["PATH"]}
+    assert options.env == {**setup.COMMAND_TIMEOUT, **setup.TELEMETRY_OFF, "PATH": options.env["PATH"]}
     assert options.env["PATH"].startswith(f"{bin_directory}{os.pathsep}")
     assert isinstance(options.session_store, FolderSessionStore)
     assert options.session_store.directory == tmp_path / "session"
     assert options.session_store_flush == "eager"
-    assert (options.skills, options.setting_sources) == ("all", adapter.SETTING_SOURCES)
+    assert (options.skills, options.setting_sources) == ("all", setup.SETTING_SOURCES)
     [plugin] = options.plugins
     root = Path(plugin["path"])
-    assert root.name == adapter.PLUGIN_NAME
+    assert root.name == setup.PLUGIN_NAME
     assert (root / "skills" / "prompting" / "SKILL.md").read_text(encoding="utf-8") == "A skill."
-    assert [sent["message"]["content"] for sent in fake.sent] == ["Do the work.", "Do the work."]
+    assert [sent["message"]["content"] for sent in fake.sent] == ["Do the work."]
 
 
 async def test_claude_messages_become_agent_events_ending_in_one_terminal(
@@ -281,9 +277,10 @@ async def test_claude_messages_become_agent_events_ending_in_one_terminal(
         client.push(
             init(),
             echo(sent),
+            thinking_tokens(50, 50),
+            thinking_tokens(80, 30),
             assistant(
                 ThinkingBlock(thinking="Think.", signature="s"),
-                ThinkingBlock(thinking="", signature="s"),
                 TextBlock(""),
                 TextBlock("Looking."),
                 ToolUseBlock(id="call-1", name="Bash", input={"command": "echo hi"}),
@@ -298,7 +295,8 @@ async def test_claude_messages_become_agent_events_ending_in_one_terminal(
             ),
             assistant(ToolUseBlock(id="call-3", name="mcp__elevenlabs__account_get_usage", input={})),
             UserMessage(content=[ToolResultBlock(tool_use_id="call-3", content='{"character_count": 260}')]),
-            assistant(TextBlock("Done.")),
+            thinking_tokens(20, 20),
+            assistant(ThinkingBlock(thinking="", signature="s"), TextBlock("Done.")),
             result("Done."),
         )
 
@@ -308,6 +306,7 @@ async def test_claude_messages_become_agent_events_ending_in_one_terminal(
     events = await collect(run)
 
     assert [each.kind for each in events] == [
+        "reasoning_started",
         "reasoning",
         "message",
         "tool_call",
@@ -316,12 +315,16 @@ async def test_claude_messages_become_agent_events_ending_in_one_terminal(
         "tool_result",
         "tool_call",
         "tool_result",
+        "reasoning_started",
+        "reasoning",
         "message",
         "usage",
         "terminal",
     ]
-    reasoning, said, call, outcome, sub_call, sub_outcome, mcp_call, mcp_outcome, _, usage, terminal = events
+    _, reasoning, said, call, outcome, sub_call, sub_outcome, mcp_call, mcp_outcome, *rest = events
+    _, unsummarized, _, usage, terminal = rest
     assert (reasoning.text, reasoning.data) == ("Think.", {})
+    assert unsummarized.text == ""
     assert said.text == "Looking."
     assert call.text == 'Bash {"command": "echo hi"}'
     assert call.data == {"tool_call_id": "call-1", "tool_name": "Bash", "arguments": {"command": "echo hi"}}
@@ -433,7 +436,7 @@ async def test_a_run_whose_mcp_server_does_not_connect_fails_to_start_and_ends_c
     reason: str,
     named: str,
 ) -> None:
-    monkeypatch.setattr(adapter, "MCP_STARTUP_SECONDS", 0.05)
+    monkeypatch.setattr(connections, "MCP_STARTUP_SECONDS", 0.05)
     fake = world()
     fake.servers = {"elevenlabs": [report]}
 
@@ -449,14 +452,14 @@ async def test_code_calls_an_mcp_server_s_tools_through_a_claude_code_that_is_se
     world: Callable[..., FakeWorld],
 ) -> None:
     fake = world()
-    fake.servers = {"elevenlabs": [{"status": "pending"}, {"status": "connected", "tools": tools("account_get_usage")}]}
+    fake.servers = {"elevenlabs": [{"status": "pending"}, {"status": "connected"}]}
     fake.answers = [
         {"content": [{"type": "text", "text": '{"character_count": 260}'}]},
         {"content": [{"type": "text", "text": '{"error": "Flow \'X\' was not found."}'}], "isError": True},
         RuntimeError("Unsupported control request subtype: mcp_call"),
     ]
 
-    async with adapter.mcp_connection(REMOTE) as call:
+    async with connections.mcp_connection(REMOTE) as call:
         used = await call("account_get_usage", {})
         with pytest.raises(AudioProductionError) as missing:
             await call("creative_get_flow", {"flow_id": "X"})
@@ -464,7 +467,7 @@ async def test_code_calls_an_mcp_server_s_tools_through_a_claude_code_that_is_se
             await call("account_get_usage", {})
     fake.servers = {"elevenlabs": [{"status": "needs-auth"}]}
     with pytest.raises(AudioProductionError) as not_signed_in:
-        async with adapter.mcp_connection(REMOTE):
+        async with connections.mcp_connection(REMOTE):
             pass
 
     assert used == {"character_count": 260}
@@ -480,7 +483,7 @@ async def test_code_calls_an_mcp_server_s_tools_through_a_claude_code_that_is_se
     }
     assert (fake.sent, fake.disconnected) == ([], 2)
     asked = fake.options[0]
-    assert (asked.env, asked.tools, asked.strict_mcp_config) == (adapter.TELEMETRY_OFF, [], True)
+    assert (asked.env, asked.tools, asked.strict_mcp_config) == (setup.TELEMETRY_OFF, [], True)
 
 
 @pytest.mark.parametrize(
@@ -564,16 +567,16 @@ async def test_preflight_and_mcp_sign_in_ask_claude_code_with_telemetry_off_insi
     intelligence.preflight()
     intelligence.preflight()
     fake.servers = {"elevenlabs": [{"status": "pending"}, {"status": "connected"}]}
-    signed_in = adapter.mcp_signed_in(REMOTE)
+    signed_in = connections.mcp_signed_in(REMOTE)
     fake.servers = {"elevenlabs": [{"status": "needs-auth"}]}
-    not_signed_in = adapter.mcp_signed_in(REMOTE)
+    not_signed_in = connections.mcp_signed_in(REMOTE)
     fake.account = {"apiProvider": "firstParty", "tokenSource": "none"}
 
     with pytest.raises(AudioProductionError, match="ANTHROPIC_API_KEY"):
         ClaudeIntelligence().preflight()
     assert (signed_in, not_signed_in) == (True, False)
     account, asked, _, _ = fake.options
-    assert (account.env, account.tools, account.mcp_servers) == (adapter.TELEMETRY_OFF, [], {})
+    assert (account.env, account.tools, account.mcp_servers) == (setup.TELEMETRY_OFF, [], {})
     assert asked.mcp_servers == {"elevenlabs": {"type": "http", "url": "https://example.test/mcp"}}
     assert (asked.strict_mcp_config, asked.tools) == (True, [])
     assert (intelligence.steering, intelligence.implementation.startswith("claude-agent-sdk ")) == ("queued", True)
@@ -581,7 +584,7 @@ async def test_preflight_and_mcp_sign_in_ask_claude_code_with_telemetry_off_insi
 
 @pytest.mark.parametrize(
     ("git_bash", "shell"),
-    [(Path("C:/Program Files/Git/bin/bash.exe"), "Bash"), (None, adapter.POWERSHELL_TOOL)],
+    [(Path("C:/Program Files/Git/bin/bash.exe"), "Bash"), (None, setup.POWERSHELL_TOOL)],
     ids=["git-bash", "no-git-bash"],
 )
 async def test_on_windows_the_agent_runs_commands_in_git_bash_or_else_in_powershell(
@@ -592,15 +595,15 @@ async def test_on_windows_the_agent_runs_commands_in_git_bash_or_else_in_powersh
     shell: str,
 ) -> None:
     fake = world(answers("done"))
-    monkeypatch.setattr(adapter.sys, "platform", "win32")
-    monkeypatch.setattr(adapter, "git_bash", lambda: git_bash)
+    monkeypatch.setattr(setup.sys, "platform", "win32")
+    monkeypatch.setattr(setup, "git_bash", lambda: git_bash)
 
     await (await ClaudeIntelligence().start(request(tmp_path))).result()
 
     [options] = fake.options
-    assert options.tools == [shell if tool == "Bash" else tool for tool in adapter.TOOLS]
+    assert options.tools == [shell if tool == "Bash" else tool for tool in setup.TOOLS]
     assert options.env.get("CLAUDE_CODE_USE_POWERSHELL_TOOL") == (None if shell == "Bash" else "1")
-    assert options.env.items() >= adapter.TELEMETRY_OFF.items()
+    assert options.env.items() >= setup.TELEMETRY_OFF.items()
 
 
 def test_git_bash_is_found_where_claude_code_looks_for_it_in_its_order(
@@ -615,18 +618,18 @@ def test_git_bash_is_found_where_claude_code_looks_for_it_in_its_order(
         path.parent.mkdir(parents=True)
         path.write_bytes(b"")
     git = tmp_path / "Git2" / "cmd" / "git.exe"
-    monkeypatch.setattr(adapter, "GIT_BASH_INSTALLS", (tmp_path / "missing" / "bash.exe", installed))
-    monkeypatch.setattr(adapter.shutil, "which", lambda name: str(git) if name == "git" else None)
+    monkeypatch.setattr(setup, "GIT_BASH_INSTALLS", (tmp_path / "missing" / "bash.exe", installed))
+    monkeypatch.setattr(setup.shutil, "which", lambda name: str(git) if name == "git" else None)
     found = []
 
     monkeypatch.setenv("CLAUDE_CODE_GIT_BASH_PATH", str(named))
-    found.append(adapter.git_bash())
+    found.append(setup.git_bash())
     monkeypatch.setenv("CLAUDE_CODE_GIT_BASH_PATH", str(tmp_path / "named" / "git.exe"))
-    found.append(adapter.git_bash())
+    found.append(setup.git_bash())
     installed.unlink()
-    found.append(adapter.git_bash())
+    found.append(setup.git_bash())
     beside.unlink()
-    found.append(adapter.git_bash())
+    found.append(setup.git_bash())
 
     assert found == [named, installed, beside, None]
 

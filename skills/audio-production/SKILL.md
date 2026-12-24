@@ -6,7 +6,7 @@ description: >-
   Not currently for music, speech, or editing audio.
 license: MIT
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
 # Using audio-production

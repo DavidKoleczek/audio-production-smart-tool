@@ -134,6 +134,7 @@ export type AppSfxPicks = {
   prompt_influence: number | null;
   /** Whether the sound loops seamlessly */
   loop: boolean | null;
+  audio_provider: "elevenlabs" | "chatgpt";
   /** The audio provider's model each sound is made with */
   sfx_model: string | null;
   /** How many takes of each sound to make */
@@ -213,10 +214,10 @@ export type AudioProviderSignIn = {
 
 /** One service the tool's agents make audio with, and whether each agent provider is signed in to it. */
 export type AudioProviderStatus = {
-  audio_provider: "elevenlabs";
-  /** The address of the MCP server the agents reach it through */
+  audio_provider: "elevenlabs" | "chatgpt";
+  /** The MCP server address or connector name */
   mcp_server: string;
-  /** In `AGENT_PROVIDERS` order */
+  /** One entry per connection. ChatGPT uses Codex for every agent. */
   agent_providers: AudioProviderSignIn[];
 };
 
@@ -300,6 +301,16 @@ export type ChosenWorkspace = {
   path: string | null;
 };
 
+/** A parameter that is None gets its default, whatever the sound had. */
+export type CreateChatGPTArguments = {
+  name: string;
+  prompt: string;
+  duration_seconds?: number | null;
+  loop?: boolean | null;
+  takes?: number | null;
+  tab?: string | null;
+};
+
 /** A parameter that is None gets ElevenLabs's default, whatever the sound had. */
 export type CreateSfxArguments = {
   duration_seconds?: number | null;
@@ -311,6 +322,8 @@ export type CreateSfxArguments = {
   name: string;
   /** What ElevenLabs makes the sound from */
   prompt: string;
+  /** The ElevenLabs model to use for the take */
+  sfx_model?: "eleven_text_to_sound_v3" | null;
   /** How many takes to make */
   takes?: number | null;
   /** The name of the tab to show the sound in */
@@ -488,6 +501,7 @@ export type ProduceSfxArguments = {
   prompt_influence?: number | null;
   /** Whether the sound loops seamlessly */
   loop?: boolean | null;
+  audio_provider?: "elevenlabs" | "chatgpt" | null;
   /** What the person wants, for the agent */
   prompt: string;
   /** Files for the agent to work from */
@@ -690,18 +704,19 @@ export type SfxActivity = {
   cursor: string | null;
 };
 
-/** One run of one node of a flow: the prompt and parameters it ran with, and a take for each sound asked for. It is kept from when it is asked for, and has no takes until ElevenLabs starts them. */
+/** One request to an audio provider, kept from the time it is made. */
 export type SfxCall = {
   id: string;
+  audio_provider: "elevenlabs" | "chatgpt";
   /** The agent's run that made it; None when no agent did */
   run_id: string | null;
   /** The agent's tool call that made it, as that run's events have it */
   tool_call_id: string | null;
   /** The agent's later tool calls that went on with it, as after one stopped waiting for its takes */
   resumed_by: string[];
-  /** When ElevenLabs was asked to run the node */
+  /** When the sound was requested */
   time: string;
-  /** When ElevenLabs was seen to be done with every take; None until then */
+  /** When every take finished; None until then */
   finished: string | null;
   /** None until the sound has a node, as are the node's fields */
   flow_id: string | null;
@@ -719,7 +734,7 @@ export type SfxCall = {
   error: string | null;
 };
 
-/** What `create_elevenlabs_sfx` made. */
+/** The sound effects saved from one provider call. */
 export type SfxCreated = {
   /** The call that made the sound, with every take */
   call: SfxCall;
@@ -770,7 +785,7 @@ export type SfxParameters = {
 export type SfxRecord = {
   /** The audio file's path in the directory, with forward slashes */
   name: string;
-  audio_provider: "elevenlabs";
+  audio_provider: "elevenlabs" | "chatgpt";
   model: string | null;
   prompt: string | null;
   parameters: SfxParameters;
@@ -787,7 +802,7 @@ export type SfxRecord = {
 /** One sound a call made. */
 export type SfxTake = {
   generation_id: string;
-  session_id: string;
+  session_id: string | null;
   /** `unknown` when the agent's run ended before the take did */
   status: "running" | "completed" | "failed" | "unknown";
   /** What it was charged, in the audio provider's credits */
@@ -933,6 +948,7 @@ export const DEFAULT_APP_STATE: AppState = {
     "duration_seconds": null,
     "prompt_influence": null,
     "loop": null,
+    "audio_provider": "elevenlabs",
     "sfx_model": null,
     "takes": 1,
     "agent_provider": null,
@@ -997,6 +1013,7 @@ export type ViewTools = {
   pin_reference: { arguments: PinReferenceArguments; result: NoResult };
   pin_reference_folder: { arguments: NoArguments; result: PinnedFolder };
   produce_sfx: { arguments: ProduceSfxArguments; result: StartedRun };
+  create_chatgpt_sfx: { arguments: CreateChatGPTArguments; result: SfxCreated };
   create_elevenlabs_sfx: { arguments: CreateSfxArguments; result: SfxCreated };
   steer_sfx: { arguments: SteerSfxArguments; result: NoResult };
   cancel_sfx: { arguments: CancelSfxArguments; result: NoResult };

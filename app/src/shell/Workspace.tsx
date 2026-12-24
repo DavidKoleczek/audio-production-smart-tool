@@ -5,7 +5,12 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import type { AppLayout } from "@/connection/api";
 import { requestDisplayMode } from "@/connection/app";
 import { usePolledActivity } from "@/features/chat/activity";
-import { newChat, selectThread, writeMessage } from "@/features/chat/chat";
+import {
+  newChat,
+  selectThread,
+  writeMessage,
+  type SoundSettings,
+} from "@/features/chat/chat";
 import { ChatPane } from "@/features/chat/ChatPane";
 import type { Thread } from "@/features/chat/thread";
 import { AudioPane } from "@/features/files/AudioPane";
@@ -166,9 +171,13 @@ export function Workspace({ display }: { display: Display }) {
     openChat();
   };
 
-  const writeInChat = (thread: Thread | null, message: string) => {
+  const writeInChat = (
+    thread: Thread | null,
+    message: string,
+    settings: SoundSettings,
+  ) => {
     openChat();
-    writeMessage(thread, message);
+    writeMessage(thread, message, settings);
   };
 
   const startChat = () => {

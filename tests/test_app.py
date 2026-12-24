@@ -27,7 +27,7 @@ from audio_production.capabilities.app import references as app_references
 from audio_production.capabilities.app import server as server_module
 from audio_production.capabilities.app import settings as app_settings
 from audio_production.capabilities.app.tools import AUDIO_FILE_PREFIX, REFERENCE_PREFIX, VIEW_META, VIEW_URI
-from audio_production.capabilities.produce_sfx.store import FOLDER
+from audio_production.capabilities.produce_sfx.storage.files import FOLDER
 from audio_production.cli import app as cli
 from audio_production.schemas import (
     AUDIO_FOLDER,
@@ -506,7 +506,7 @@ async def test_the_chat_starts_agents_in_the_app_s_workspace_follows_what_they_m
         tabs = await client.call_tool("read_app_state", {})
         # With no agent, a sound is made as the person sees it, and says why when it cannot be.
         sound = {"name": "doors/slam", "prompt": "Deeper slam", "duration_seconds": None, "tab": "Door slam"}
-        again = await client.call_tool("create_elevenlabs_sfx", {**sound, "loop": True})
+        again = await client.call_tool("create_elevenlabs_sfx", {**sound, "loop": True, "sfx_model": SFX_MODELS[0]})
         agent.elevenlabs.limit = agent.elevenlabs.used
         poor = await client.call_tool("create_elevenlabs_sfx", sound)
         shown = await client.call_tool("read_app_state", {})
@@ -515,7 +515,15 @@ async def test_the_chat_starts_agents_in_the_app_s_workspace_follows_what_they_m
         second = await start({"prompt": "Deeper.", "chat": first})
         busy = await client.call_tool("produce_sfx", {"prompt": "And a knock.", "chat": first})
         agent.behavior = hangs
-        beside = await start({"prompt": "A knock.", "model": "gpt-6.2-sol", "reasoning_effort": "low"})
+        beside = await start(
+            {
+                "prompt": "A knock.",
+                "model": "gpt-6.2-sol",
+                "reasoning_effort": "low",
+                "audio_provider": "chatgpt",
+                "duration_seconds": 31.2,
+            }
+        )
         await client.call_tool("upload_file", note)
         lib.move_folder("music", "score", tmp_path)
         steer = {"message": "Longer.", "run_id": second, "references": [{"upload": dropped}]}
@@ -549,6 +557,7 @@ async def test_the_chat_starts_agents_in_the_app_s_workspace_follows_what_they_m
         (None, False),
     ]
     assert asked[3]["model"] == "gpt-6.2-sol"
+    assert (asked[3]["audio_provider"], asked[3]["duration_seconds"]) == ("chatgpt", 31.2)
     # The files chosen or dropped go with the request, or a message, and wait only until one that has them is not
     # refused.
     assert (chosen["name"], refused.structured_content) == ("door.png", {"reason": "invalid-request"})
@@ -572,7 +581,7 @@ async def test_the_chat_starts_agents_in_the_app_s_workspace_follows_what_they_m
     assert SfxActivity.model_validate(since.structured_content).events == []
     assert [tab.name for tab in AppState.model_validate(tabs.structured_content).tabs] == ["Door slam"]
     created = SfxCreated.model_validate(again.structured_content)
-    assert (created.call.run_id, created.call.prompt) == (None, "Deeper slam")
+    assert (created.call.run_id, created.call.prompt, created.call.model) == (None, "Deeper slam", SFX_MODELS[0])
     assert created.call.parameters.model_dump() == {"duration_seconds": None, "prompt_influence": 0.3, "loop": True}
     assert poor.structured_content == {"reason": "not-enough-credits"}
     state = AppState.model_validate(shown.structured_content)

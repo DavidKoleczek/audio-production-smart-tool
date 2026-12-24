@@ -13,9 +13,9 @@ A tab is a named list of workspace audio files shown together in the app for lis
 
 ## New marks and generation placeholders
 
-- Every file saved by `create-elevenlabs-sfx` is marked as new, along with every tab containing it.
+- Every file saved by `create-elevenlabs-sfx` or `create-chatgpt-sfx` is marked as new, along with every tab containing it.
 - A sound's new mark clears when the user clicks it, plays it, or leaves a tab containing it. A tab's new mark clears when clicked or when none of its sounds remains marked new.
-- When `create-elevenlabs-sfx` is called with `tab`, the app reserves a placeholder (`making`) in that tab for each requested take as soon as generation starts and brings the tab into view. Placeholders appear after existing takes of the same sound, or at the end of the tab.
+- When `create-elevenlabs-sfx` or `create-chatgpt-sfx` is called with `tab`, the app reserves a placeholder (`making`) in that tab for each requested take as soon as generation starts and brings the tab into view. Placeholders appear after existing takes of the same sound, or at the end of the tab.
 - If generation fails or its process dies, placeholders are removed, and a tab opened solely for that call is closed. If the user closes the tab while generation is running, files still save to the workspace without reopening a tab.
 
 ## Live synchronization

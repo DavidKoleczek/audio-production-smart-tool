@@ -10,8 +10,9 @@ import tempfile
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.utilities.types import Audio
 
-from audio_production.capabilities.produce_sfx.store import located
+from audio_production.capabilities.produce_sfx.storage.files import located
 from audio_production.intelligence.schemas import McpServer
+from audio_production.schemas import AGENT_PROVIDERS, INTELLIGENCE_MODELS, AgentProvider
 from audio_production.shared.audio import ffmpeg
 from audio_production.shared.audio.store import audio_named, found
 from audio_production.shared.runs.references import is_copy
@@ -19,6 +20,12 @@ from audio_production.shared.runs.references import is_copy
 SERVER = "listen"
 # How much of a file the model is played, so a long one does not fill its context.
 LISTEN_SECONDS = 60
+
+
+def hears(agent_provider: AgentProvider | None, model: str) -> bool:
+    """Whether the model hears audio a tool returns, which only the models the tool lists are known to."""
+    provider = agent_provider or AGENT_PROVIDERS[0]
+    return any(each.hearing for each in INTELLIGENCE_MODELS if each.agent_provider == provider and each.id == model)
 
 
 def server(workspace: Path) -> McpServer:

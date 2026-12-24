@@ -139,6 +139,16 @@ export function useStanding(): Standing {
   return useSyncExternalStore(subscribe, () => standing);
 }
 
+/** Sound uses the Codex connection even when Claude directs the work. */
+export function soundSignIn(
+  audio: AudioProviders | null,
+): AudioProviderSignIn | null {
+  return (
+    audio?.audio_providers.find((each) => each.audio_provider === "chatgpt")
+      ?.agent_providers[0] ?? null
+  );
+}
+
 /** Whether `provider` is signed in to ElevenLabs, as it last answered; null before it was asked. */
 export function elevenLabsSignIn(
   audio: AudioProviders | null,

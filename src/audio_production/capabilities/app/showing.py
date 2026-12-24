@@ -63,6 +63,7 @@ class Chat:
 
     produce_sfx: Callable[..., Awaitable[Run]]
     create_elevenlabs_sfx: Callable[..., Coroutine[Any, Any, SfxCreated]]
+    create_chatgpt_sfx: Callable[..., Coroutine[Any, Any, SfxCreated]]
     steer_sfx: Callable[..., None]
     cancel_sfx: Callable[..., None]
     rename_chat: Callable[[str, str, Path], str]

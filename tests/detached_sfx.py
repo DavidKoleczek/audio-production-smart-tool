@@ -6,7 +6,7 @@ import sys
 from fake_sfx import fake_elevenlabs, fake_provider, hangs, says_where_it_runs, waits_for_a_message
 import pytest
 
-from audio_production.capabilities.produce_sfx import background
+from audio_production.capabilities.produce_sfx import produce
 
 BEHAVIORS = {"says": says_where_it_runs, "waits": waits_for_a_message, "hangs": hangs}
 
@@ -21,5 +21,5 @@ if __name__ == "__main__":
         agent = fake_elevenlabs(patch, Path(sys.argv[1]))
         agent.behavior = BEHAVIORS[sys.argv[2]]
         fake_provider(patch, agent)
-        code = background.main()
+        code = produce.main()
     raise SystemExit(code)

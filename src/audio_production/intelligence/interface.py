@@ -109,11 +109,11 @@ def resolve_intelligence(agent_provider: AgentProvider | None = None) -> Intelli
     """The shipped implementation for the agent provider `resolve_agent_provider` picks."""
     match resolve_agent_provider(agent_provider):
         case "codex":
-            from audio_production.intelligence.codex import CodexIntelligence
+            from audio_production.intelligence.codex.run import CodexIntelligence
 
             return CodexIntelligence()
         case "claude":
-            from audio_production.intelligence.claude import ClaudeIntelligence
+            from audio_production.intelligence.claude.run import ClaudeIntelligence
 
             return ClaudeIntelligence()
 
@@ -123,26 +123,26 @@ def agent_signed_in_with(agent_provider: AgentProvider) -> str:
     what to configure when it is not, or why the runtime did not start."""
     match agent_provider:
         case "codex":
-            from audio_production.intelligence import codex
+            from audio_production.intelligence.codex import connections
 
-            return codex.signed_in_with()
+            return connections.signed_in_with()
         case "claude":
-            from audio_production.intelligence import claude
+            from audio_production.intelligence.claude import connections
 
-            return claude.signed_in_with()
+            return connections.signed_in_with()
 
 
 def mcp_signed_in(agent_provider: AgentProvider, server: McpServer) -> bool:
     """Whether the installed agent provider has a sign-in for the remote MCP server, asked of its runtime."""
     match agent_provider:
         case "codex":
-            from audio_production.intelligence import codex
+            from audio_production.intelligence.codex import connections
 
-            return codex.mcp_signed_in(server)
+            return connections.mcp_signed_in(server)
         case "claude":
-            from audio_production.intelligence import claude
+            from audio_production.intelligence.claude import connections
 
-            return claude.mcp_signed_in(server)
+            return connections.mcp_signed_in(server)
 
 
 def mcp_connection(agent_provider: AgentProvider, server: McpServer) -> AbstractAsyncContextManager[McpCall]:
@@ -153,13 +153,21 @@ def mcp_connection(agent_provider: AgentProvider, server: McpServer) -> Abstract
     """
     match agent_provider:
         case "codex":
-            from audio_production.intelligence import codex
+            from audio_production.intelligence.codex import connections
 
-            return codex.mcp_connection(server)
+            return connections.mcp_connection(server)
         case "claude":
-            from audio_production.intelligence import claude
+            from audio_production.intelligence.claude import connections
 
-            return claude.mcp_connection(server)
+            return connections.mcp_connection(server)
+
+
+def chatgpt_connection(connector: str, tools: frozenset[str], setup: str) -> AbstractAsyncContextManager[McpCall]:
+    """Call the named tools of a ChatGPT app through Codex, without an agent turn."""
+    resolve_agent_provider("codex")
+    from audio_production.intelligence.codex import connections
+
+    return connections.app_connection(connector, tools, setup)
 
 
 def mcp_answer(server: McpServer, tool: str, text: str, failed: bool) -> dict[str, Any]:
@@ -188,13 +196,13 @@ def sign_in_to_mcp(agent_provider: AgentProvider, server: McpServer) -> None:
     by the server's name and URL, for every directory."""
     match agent_provider:
         case "codex":
-            from audio_production.intelligence import codex
+            from audio_production.intelligence.codex import connections
 
-            codex.sign_in_to_mcp(server)
+            connections.sign_in_to_mcp(server)
         case "claude":
-            from audio_production.intelligence import claude
+            from audio_production.intelligence.claude import connections
 
-            claude.sign_in_to_mcp(server)
+            connections.sign_in_to_mcp(server)
 
 
 def select_intelligence(

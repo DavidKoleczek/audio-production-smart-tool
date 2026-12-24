@@ -1,6 +1,7 @@
 import { Icon } from "@/components/ui/icon";
 import type { SfxCall } from "@/connection/api";
 import type { CallEdit } from "@/features/chat/calls";
+import type { SoundSettings } from "@/features/chat/chat";
 import { SfxCallEditor } from "@/features/chat/SfxCallEditor";
 import { promptKey, toggleOpened, useOpened } from "@/features/chat/thread";
 import { baseName } from "@/lib/paths";
@@ -19,7 +20,7 @@ export function SoundPrompt({
   /** The audio file's. */
   name: string;
   call: SfxCall;
-  onInsert: (message: string) => void;
+  onInsert: (message: string, settings: SoundSettings) => void;
   onGenerate: (edit: CallEdit) => Promise<void>;
 }) {
   const key = promptKey(name);

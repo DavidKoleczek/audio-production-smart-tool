@@ -16,13 +16,15 @@ from openai_codex.generated.notification_registry import NOTIFICATION_MODELS
 from openai_codex.models import Notification, UnknownNotification
 from openai_codex.types import GetAccountResponse, ReasoningEffort
 
-from audio_production.intelligence import codex as adapter
-from audio_production.intelligence.codex import CodexIntelligence
+from audio_production.intelligence.codex import connections, setup
+from audio_production.intelligence.codex import run as running
+from audio_production.intelligence.codex.run import CodexIntelligence
 from audio_production.intelligence.schemas import AgentEvent, AgentRequest, McpServer
 from audio_production.schemas import AudioProductionError
+from audio_production.shared import sound
 
 THREAD = "fake-thread"
-REMOTE = McpServer(name="elevenlabs", url="https://example.test/mcp", enabled_tools=["account_get_usage"])
+REMOTE = McpServer(name="elevenlabs", url="https://example.test/mcp")
 LOCAL = McpServer(name="listen", command=["python", "-m", "listen"])
 
 
@@ -189,9 +191,9 @@ class FakeWorld:
 
         async def request(method: str, params: Any, response_model: Any) -> Any:
             world.requests.append((method, params))
-            if method == adapter.MCP_STATUS_METHOD:
+            if method == connections.MCP_STATUS_METHOD:
                 return response_model.model_validate({"data": world.server_status(params["serverName"])})
-            if method == adapter.MCP_CALL_METHOD:
+            if method == connections.MCP_CALL_METHOD:
                 answer = world.answers.pop(0)
                 if isinstance(answer, Exception):
                     raise answer
@@ -231,11 +233,12 @@ class FakeWorld:
 
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch) -> Callable[..., FakeWorld]:
-    monkeypatch.setattr(adapter, "MCP_POLL_SECONDS", 0)
+    monkeypatch.setattr(connections, "MCP_POLL_SECONDS", 0)
 
     def install(*scripts: Script) -> FakeWorld:
         fake = FakeWorld(*scripts)
-        monkeypatch.setattr(adapter, "AsyncCodex", fake.codex)
+        for module in (running, connections):
+            monkeypatch.setattr(module, "AsyncCodex", fake.codex)
         return fake
 
     return install
@@ -246,7 +249,7 @@ def request(workspace: Path, **fields: Any) -> AgentRequest:
     return AgentRequest(prompt="Do the work.", workspace=workspace, **fields)
 
 
-async def collect(run: adapter.CodexRun) -> list[AgentEvent]:
+async def collect(run: running.CodexRun) -> list[AgentEvent]:
     return [each async for each in run.events()]
 
 
@@ -273,7 +276,9 @@ async def test_a_run_connects_its_mcp_servers_before_its_first_turn_and_reports_
 
     def script(turn: FakeTurn) -> None:
         turn.emit(
+            started({"id": "rs_0", "type": "reasoning", "summary": [], "content": []}),
             completed({"id": "rs_0", "type": "reasoning", "summary": [], "content": []}),
+            started({"id": "rs_1", "type": "reasoning", "summary": [], "content": []}),
             completed({"id": "rs_1", "type": "reasoning", "summary": ["Plan.", "Run it."], "content": []}),
             started(command()),
             usage(10, 2, 12),
@@ -310,12 +315,11 @@ async def test_a_run_connects_its_mcp_servers_before_its_first_turn_and_reports_
     [config] = fake.configs
     assert config is not None
     assert config.config_overrides == (
-        *adapter.TELEMETRY_OFF,
-        *adapter.NO_BUNDLED_SKILLS,
+        *setup.TELEMETRY_OFF,
+        *setup.NO_BUNDLED_SKILLS,
         'mcp_servers.elevenlabs.url="https://example.test/mcp"',
         "mcp_servers.elevenlabs.enabled=true",
         'mcp_servers.elevenlabs.default_tools_approval_mode="approve"',
-        'mcp_servers.elevenlabs.enabled_tools=["account_get_usage"]',
         'mcp_servers.listen.command="python"',
         'mcp_servers.listen.args=["-m", "listen"]',
         "mcp_servers.listen.enabled=true",
@@ -330,24 +334,27 @@ async def test_a_run_connects_its_mcp_servers_before_its_first_turn_and_reports_
             "model": "gpt-6.3-astra",
             "sandbox": Sandbox.full_access,
             "approval_mode": ApprovalMode.deny_all,
-            "config": {**adapter.THREAD_CONFIG, "projects": {cwd: {"trust_level": "trusted"}}},
+            "config": {**setup.THREAD_CONFIG, "projects": {cwd: {"trust_level": "trusted"}}},
         }
     ]
     status = {"detail": "toolsAndAuthOnly", "threadId": THREAD}
     assert fake.requests == [
-        (adapter.SKILL_ROOTS_METHOD, {"extraRoots": [str(skills.resolve())]}),
-        (adapter.MCP_STATUS_METHOD, {"serverName": "elevenlabs", **status}),
-        (adapter.MCP_STATUS_METHOD, {"serverName": "elevenlabs", **status}),
-        (adapter.MCP_STATUS_METHOD, {"serverName": "listen", **status}),
+        (setup.SKILL_ROOTS_METHOD, {"extraRoots": [str(skills.resolve())]}),
+        (connections.MCP_STATUS_METHOD, {"serverName": "elevenlabs", **status}),
+        (connections.MCP_STATUS_METHOD, {"serverName": "elevenlabs", **status}),
+        (connections.MCP_STATUS_METHOD, {"serverName": "listen", **status}),
     ]
     assert list(work.iterdir()) == []
     [(content, options)] = fake.turns
     assert content == "Do the work."
     assert options["effort"] == ReasoningEffort("persistent")
-    assert options["summary"] == adapter.SUMMARY
+    assert options["summary"] == setup.SUMMARY
     assert fake.closed == 1
 
     assert [each.kind for each in events] == [
+        "reasoning_started",
+        "reasoning",
+        "reasoning_started",
         "reasoning",
         "tool_call",
         "usage",
@@ -360,8 +367,11 @@ async def test_a_run_connects_its_mcp_servers_before_its_first_turn_and_reports_
         "message",
         "terminal",
     ]
-    reasoning, call_event, first_usage, outcome, _, failure, mcp_call, mcp_result, second_usage, said, terminal = events
-    assert reasoning.text == "Plan.\n\nRun it."
+    _, unsummarized, began, reasoning, *rest = events
+    call_event, first_usage, outcome, _, failure, mcp_call, mcp_result, second_usage, said, terminal = rest
+    assert (unsummarized.text, unsummarized.data) == ("", {"reasoning_id": "rs_0"})
+    assert (began.time.timestamp(), began.data) == (1.0, {"reasoning_id": "rs_1"})
+    assert (reasoning.time.timestamp(), reasoning.text) == (2.0, "Plan.\n\nRun it.")
     assert call_event.text == 'commandExecution {"command": "echo hi", "cwd": "/work"}'
     assert call_event.data == {
         "tool_call_id": "exec-1",
@@ -419,7 +429,7 @@ async def test_a_run_whose_mcp_server_does_not_connect_fails_to_start_and_closes
     reason: str,
     named: str,
 ) -> None:
-    monkeypatch.setattr(adapter, "MCP_STARTUP_SECONDS", 0.05)
+    monkeypatch.setattr(connections, "MCP_STARTUP_SECONDS", 0.05)
     fake = world()
     fake.servers = {"elevenlabs": [report]}
 
@@ -442,7 +452,7 @@ async def test_code_calls_an_mcp_server_s_tools_through_a_runtime_that_runs_no_t
         RuntimeError("The runtime went away."),
     ]
 
-    async with adapter.mcp_connection(REMOTE) as call:
+    async with connections.mcp_connection(REMOTE) as call:
         used = await call("account_get_usage", {})
         with pytest.raises(AudioProductionError) as missing:
             await call("creative_get_flow", {"flow_id": "X"})
@@ -450,7 +460,7 @@ async def test_code_calls_an_mcp_server_s_tools_through_a_runtime_that_runs_no_t
             await call("account_get_usage", {})
     fake.servers = {"elevenlabs": [{"runtimeStatus": "authenticationRequired", "authStatus": "notLoggedIn"}]}
     with pytest.raises(AudioProductionError) as not_signed_in:
-        async with adapter.mcp_connection(REMOTE):
+        async with connections.mcp_connection(REMOTE):
             pass
 
     assert used == {"character_count": 260}
@@ -458,7 +468,7 @@ async def test_code_calls_an_mcp_server_s_tools_through_a_runtime_that_runs_no_t
     assert str(missing.value).endswith("failed: Flow 'X' was not found.")
     assert "The runtime went away." in str(lost.value)
     assert not_signed_in.value.reason == "mcp-not-signed-in"
-    assert [params for method, params in fake.requests if method == adapter.MCP_CALL_METHOD][1] == {
+    assert [params for method, params in fake.requests if method == connections.MCP_CALL_METHOD][1] == {
         "server": "elevenlabs",
         "threadId": THREAD,
         "tool": "creative_get_flow",
@@ -466,7 +476,44 @@ async def test_code_calls_an_mcp_server_s_tools_through_a_runtime_that_runs_no_t
     }
     assert (fake.thread_options[0]["ephemeral"], fake.turns, fake.closed) == (True, [], 2)
     assert fake.configs[0] is not None
-    assert set(fake.configs[0].config_overrides) >= set(adapter.TELEMETRY_OFF)
+    assert set(fake.configs[0].config_overrides) >= set(setup.TELEMETRY_OFF)
+
+
+async def test_the_sound_connector_uses_chatgpt_and_preserves_file_links_without_running_a_turn(
+    world: Callable[..., FakeWorld],
+) -> None:
+    fake = world()
+    fake.account = GetAccountResponse.model_validate({"account": {"type": "apiKey"}, "requiresOpenaiAuth": True})
+    with pytest.raises(AudioProductionError, match="Sign in to Codex with ChatGPT"):
+        await sound.check()
+    assert not fake.thread_options
+    fake.account = GetAccountResponse.model_validate(
+        {
+            "account": {"type": "chatgpt", "email": "user@example.com", "planType": "unknown"},
+            "requiresOpenaiAuth": True,
+        }
+    )
+    fake.servers = {"codex_apps": [{"runtimeStatus": "connected"}]}
+    with pytest.raises(AudioProductionError, match="enable the Sound plugin"):
+        await sound.check()
+    fake.servers["codex_apps"][0]["tools"] = {name: {"name": name, "inputSchema": {}} for name in sound.TOOLS}
+    link = {"type": "resource_link", "_meta": {"openai/downloadUrl": "private"}}
+    fake.answers = [{"content": [link], "structuredContent": {"status": "completed"}}]
+    async with sound.connection() as call:
+        result = await call("sound.get_audio_result", {"task_id": "example"})
+        with pytest.raises(AudioProductionError, match="Unknown tool"):
+            await call("other.tool", {})
+    assert result["content"] == [link]
+    assert result["structuredContent"]["status"] == "completed"
+    assert fake.requests[-2][1]["connectorId"] == sound.CONNECTOR
+    assert fake.requests[-1][1] == {
+        "server": "codex_apps",
+        "threadId": THREAD,
+        "tool": "sound.get_audio_result",
+        "arguments": {"task_id": "example"},
+    }
+    assert fake.thread_options[-1]["ephemeral"]
+    assert not fake.turns
 
 
 async def test_a_steer_lands_in_the_turn_in_flight_or_in_a_turn_of_its_own_and_none_lands_after_the_end(
@@ -558,9 +605,9 @@ async def test_a_runtime_that_does_not_start_fails_the_start_and_a_thread_that_d
                 "account": {"type": "chatgpt", "email": "user@example.com", "planType": "unknown"},
                 "requiresOpenaiAuth": True,
             },
-            adapter.ACCOUNT_KINDS["chatgpt"],
+            connections.ACCOUNT_KINDS["chatgpt"],
         ),
-        ({"account": {"type": "apiKey"}, "requiresOpenaiAuth": True}, adapter.ACCOUNT_KINDS["apiKey"]),
+        ({"account": {"type": "apiKey"}, "requiresOpenaiAuth": True}, connections.ACCOUNT_KINDS["apiKey"]),
         ({"account": None, "requiresOpenaiAuth": False}, "Model provider in config.toml"),
         ({"account": None, "requiresOpenaiAuth": True}, "codex login"),
         (RuntimeError("bad config"), "~/.codex/config.toml"),
@@ -578,9 +625,9 @@ def test_preflight_says_how_codex_is_signed_in_without_the_email_or_names_what_t
             CodexIntelligence().preflight()
     else:
         CodexIntelligence().preflight()
-        assert adapter.signed_in_with() == how
+        assert connections.signed_in_with() == how
     assert fake.configs[0] is not None
-    assert fake.configs[0].config_overrides == adapter.TELEMETRY_OFF
+    assert fake.configs[0].config_overrides == setup.TELEMETRY_OFF
 
 
 def test_whether_codex_is_signed_in_to_an_mcp_server_is_asked_of_a_runtime_with_only_it_added(
@@ -588,16 +635,16 @@ def test_whether_codex_is_signed_in_to_an_mcp_server_is_asked_of_a_runtime_with_
 ) -> None:
     fake = world()
     fake.servers = {"elevenlabs": [{"authStatus": "oAuth"}]}
-    signed_in = adapter.mcp_signed_in(REMOTE)
+    signed_in = connections.mcp_signed_in(REMOTE)
     fake.servers = {"elevenlabs": [{"authStatus": "notLoggedIn"}]}
-    not_signed_in = adapter.mcp_signed_in(REMOTE)
+    not_signed_in = connections.mcp_signed_in(REMOTE)
 
     assert (signed_in, not_signed_in) == (True, False)
     asked = {"serverName": "elevenlabs", "detail": "toolsAndAuthOnly"}
-    assert fake.requests == [(adapter.MCP_STATUS_METHOD, asked)] * 2
+    assert fake.requests == [(connections.MCP_STATUS_METHOD, asked)] * 2
     assert fake.configs[0] is not None
     assert set(fake.configs[0].config_overrides) >= {
-        *adapter.TELEMETRY_OFF,
+        *setup.TELEMETRY_OFF,
         'mcp_servers.elevenlabs.url="https://example.test/mcp"',
     }
     assert CodexIntelligence().steering == "mid-turn"

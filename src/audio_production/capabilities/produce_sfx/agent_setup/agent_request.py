@@ -1,5 +1,8 @@
-"""How the agent reaches the tool: a command on its PATH that runs this installation's CLI, the tool's own skill, and
-the skills for the craft."""
+"""Everything the agent that makes sound effects is given: its prompt, this tool's command on its PATH, its skills, and its
+MCP servers, in the one request either agent provider starts an agent from.
+
+The `setup.py` of `intelligence/codex/` and of `intelligence/claude/` make each SDK's own options of it.
+"""
 
 import hashlib
 from pathlib import Path
@@ -10,16 +13,51 @@ import sys
 
 import yaml
 
+from audio_production.capabilities.produce_sfx.agent_setup import listening
+from audio_production.capabilities.produce_sfx.storage.calls import RUN_VARIABLE
+from audio_production.capabilities.produce_sfx.storage.files import Located
 from audio_production.core.manifest import load_manifest
 from audio_production.core.skill import DISTRIBUTION, skill
+from audio_production.intelligence.schemas import AgentRequest
+from audio_production.schemas import AudioProvider, ReasoningEffort
 from audio_production.shared.config import state_directory
+from audio_production.shared.elevenlabs import ELEVENLABS
+from audio_production.shared.runs import store
 
-# The skills for the craft of making sound effects, each a folder holding a SKILL.md.
-CRAFT = Path(__file__).parent / "craft"
-CRAFT_SKILLS = tuple(sorted(path.parent.name for path in CRAFT.glob("*/SKILL.md")))
+# A skill for prompting each audio provider.
+SKILLS = Path(__file__).parent / "skills"
 FRONTMATTER = "---"
 # How much of a content hash names a folder written for runs to share.
 HASH_LENGTH = 16
+
+
+def agent_request(
+    prompt: str,
+    model: str,
+    reasoning_effort: ReasoningEffort,
+    place: Located,
+    run_id: str,
+    audio_provider: AudioProvider,
+    hears: bool,
+    timeout_seconds: float | None,
+    resume: str | None,
+) -> AgentRequest:
+    """What the agent of the run `run_id` is started with, in the session `resume` when it goes on in one."""
+    return AgentRequest(
+        prompt=prompt,
+        model=model,
+        reasoning_effort=reasoning_effort,
+        # The workspace, so the agent can use the rest of the project, and its commands default to its audio.
+        workspace=place.workspace,
+        timeout_seconds=timeout_seconds,
+        resume=resume,
+        session_directory=place.folder / store.SESSIONS,
+        skill_directories=skill_directories(),
+        path_directories=[command_directory()],
+        environment={RUN_VARIABLE: run_id},
+        mcp_servers=([ELEVENLABS] if audio_provider == "elevenlabs" else [])
+        + ([listening.server(place.workspace)] if hears else []),
+    )
 
 
 def command_directory() -> Path:
@@ -37,16 +75,20 @@ def command_directory() -> Path:
 
 
 def skill_directories() -> list[Path]:
-    """The skills the agent is given: those for the craft, and the tool's own, as a host agent reads it."""
+    """The skills the agent is given: those for the audio providers, and the tool's own, as a host agent reads it."""
     manifest = load_manifest()
     frontmatter = yaml.safe_dump({"name": DISTRIBUTION, "description": manifest.description}, width=1000)
     tool = _written("skills", {f"{DISTRIBUTION}/SKILL.md": f"---\n{frontmatter}---\n\n{skill()}\n"})
-    return [CRAFT, tool]
+    return [SKILLS, tool]
 
 
-def craft_skill(name: str) -> str:
-    """The text of the craft skill `name`, without its frontmatter, as a prompt gives it in full."""
-    text = (CRAFT / name / "SKILL.md").read_text(encoding="utf-8")
+def prompting_skill_directory(provider: AudioProvider) -> Path:
+    return SKILLS / f"prompting-{provider}-sounds"
+
+
+def prompting_skill(provider: AudioProvider) -> str:
+    """The text of the skill for prompting the audio provider, without its frontmatter, as a prompt gives it in full."""
+    text = (prompting_skill_directory(provider) / "SKILL.md").read_text(encoding="utf-8")
     if text.startswith(FRONTMATTER):
         text = text.split(FRONTMATTER, 2)[2]
     return text.strip()

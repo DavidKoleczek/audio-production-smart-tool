@@ -1,6 +1,6 @@
 [project]
 name = "audio-production"
-version = "0.1.0"
+version = "0.2.0"
 description = "Audio creation and editing workspace"
 readme = "README.md"
 license = "MIT"
@@ -110,10 +110,10 @@ pythonpath = ["tests"]
 # A slow test gets a marker registered here, and that marker goes in `-m "not (...)"`, so it runs only when named.
 addopts = '--import-mode=importlib -n auto --maxprocesses 8 -m "not (mcp_process or browser or detached or recorder or sound_card or system_hotkeys)"'
 markers = [
-    "detached: starts a run in a process of its own. Run after changing shared/runs/detach.py or launch.py, DetachedRun in shared/runs/runs.py, a capability's background.py, steer_sfx, or cancel_sfx.",
+    "detached: starts a run in a process of its own. Run after changing shared/runs/detach.py or launch.py, DetachedRun in shared/runs/runs.py, main in capabilities/produce_sfx/produce.py, steer_sfx, or cancel_sfx.",
     "browser: opens the compiled app in Chrome, which must be installed. Run after changing app/, or what the view calls or reads in capabilities/app/.",
     "recorder: makes recordings in a process of their own, from a fake source. Run after changing capabilities/record_audio/ or writing in shared/audio/ffmpeg.py.",
     "sound_card: records what this computer plays for half a second. Run after changing windows_audio.py or capturing.py in capabilities/record_audio/.",
     "system_hotkeys: takes the F24 key from Windows for a moment, and presses it. Run after changing windows_hotkeys.py in capabilities/app/.",
-    "mcp_process: starts an MCP server of the tool's as a process. Run after changing adapters/mcp.py, the mcp command in cli.py, open_app and what a client sees in capabilities/app/, or capabilities/produce_sfx/listening.py.",
+    "mcp_process: starts an MCP server of the tool's as a process. Run after changing adapters/mcp.py, the mcp command in cli.py, open_app and what a client sees in capabilities/app/, or capabilities/produce_sfx/agent_setup/listening.py.",
 ]

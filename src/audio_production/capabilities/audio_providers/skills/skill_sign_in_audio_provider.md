@@ -18,7 +18,7 @@ since they sign in to their ElevenLabs account in the browser.
 
 - `--agent-provider`: The agent provider to sign in, `codex` or `claude`. Defaults to the first installed one, in that
   order.
-- `--audio-provider`: The service to sign in to. `elevenlabs` is the default, and the only one.
+- `--audio-provider`: The service to sign in to. The default is `elevenlabs`. With `chatgpt` this checks the existing Codex connection. Sign in with `codex login` and enable the Sound plugin.
 
 ## Result
 

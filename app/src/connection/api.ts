@@ -13,6 +13,7 @@ import type {
   AudioImports,
   AudioProviders,
   AudioView,
+  CreateChatGPTArguments,
   CreateSfxArguments,
   InstallSkillArguments,
   IntelligenceModels,
@@ -472,6 +473,17 @@ export async function produceSfx(
 ): Promise<string> {
   const started = await callTool("produce_sfx", request, RUNTIME_TIMEOUT_MS);
   return started.run_id;
+}
+
+/** Each Sound take can stay pending for up to sixteen minutes. */
+export async function createChatGPTSfx(
+  request: CreateChatGPTArguments,
+): Promise<void> {
+  await callTool(
+    "create_chatgpt_sfx",
+    request,
+    (request.takes ?? 1) * 1_200_000,
+  );
 }
 
 /** Make a sound in ElevenLabs with no agent; resolves once it is saved. */

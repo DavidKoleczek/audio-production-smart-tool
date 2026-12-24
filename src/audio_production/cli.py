@@ -422,11 +422,21 @@ def produce_sfx(
     references: Annotated[
         list[Path] | None, typer.Option("--reference", help="A file for the agent to work from; repeatable.")
     ] = None,
+    audio_provider: Annotated[
+        AudioProvider | None,
+        typer.Option("--audio-provider", help="The chat's last audio provider, or ElevenLabs for a new chat."),
+    ] = None,
     sfx_model: Annotated[
         SfxModel | None, typer.Option("--sfx-model", help="The ElevenLabs model each sound is made with.")
     ] = None,
     duration_seconds: Annotated[
-        float | None, typer.Option("--duration-seconds", min=0.5, max=30, help="How long each sound is.")
+        float | None,
+        typer.Option(
+            "--duration-seconds",
+            min=0.1,
+            max=180,
+            help="Seconds per sound. ElevenLabs takes 0.5 to 30, ChatGPT 0.1 to 180.",
+        ),
     ] = None,
     loop: Annotated[bool | None, typer.Option("--loop/--no-loop", help="Whether each sound loops seamlessly.")] = None,
     prompt_influence: Annotated[
@@ -464,7 +474,7 @@ def produce_sfx(
     ] = False,
     json: Annotated[bool, typer.Option("--json", help="Print each event as a line of JSON instead.")] = False,
 ) -> None:
-    """Make sound effects with an agent and ElevenLabs. Model-backed.
+    """Make sound effects with an agent and the selected audio provider. Model-backed.
 
     Prints what the agent said last and the files it saved, with its progress on stderr. Exits 0 when the run is done.
     """
@@ -474,6 +484,7 @@ def produce_sfx(
                 prompt=prompt,
                 workspace=workspace,
                 references=references,
+                audio_provider=audio_provider,
                 sfx_model=sfx_model,
                 duration_seconds=duration_seconds,
                 loop=loop,
@@ -494,6 +505,49 @@ def produce_sfx(
         )
     )
     raise typer.Exit(code)
+
+
+@app.command()
+def create_chatgpt_sfx(
+    name: Annotated[str, typer.Option("--name", help="The path in .audio-production, with or without .wav.")],
+    prompt: Annotated[str | None, typer.Option("--prompt", help="What to make, required for a new sound.")] = None,
+    duration_seconds: Annotated[
+        float | None,
+        typer.Option(
+            "--duration-seconds", min=0.1, max=180, help="Length in tenths of a second, 5 seconds for a new sound."
+        ),
+    ] = None,
+    loop: Annotated[bool | None, typer.Option("--loop/--no-loop", help="Ask for a seamless loop.")] = None,
+    takes: Annotated[int | None, typer.Option("--takes", min=1, max=4, help="How many takes to make.")] = None,
+    tab: Annotated[str | None, typer.Option("--tab", help="The app tab to show the takes in.")] = None,
+    replace: Annotated[bool, typer.Option("--replace", help="Save over the file --name names.")] = False,
+    defaults: Annotated[
+        bool, typer.Option("--defaults", help="Give a retake the default length and loop when left out.")
+    ] = False,
+    workspace: Annotated[Path | None, typer.Option("--workspace", help=WORKSPACE_HELP)] = None,
+    json: Annotated[bool, typer.Option("--json", help=JSON_HELP)] = False,
+) -> None:
+    """Make a WAV sound effect through the ChatGPT Sound plugin, or retake one. Deterministic."""
+    created = asyncio.run(
+        lib.create_chatgpt_sfx(
+            name=name,
+            prompt=prompt,
+            duration_seconds=duration_seconds,
+            loop=loop,
+            takes=takes,
+            tab=tab,
+            replace=replace,
+            defaults=defaults,
+            workspace=workspace,
+        )
+    )
+    if json:
+        typer.echo(created.model_dump_json(indent=2))
+        return
+    for record in created.saved:
+        typer.echo(f"Saved {record.name}: {record.duration_seconds:.2f} s")
+    if created.call.error:
+        typer.echo(created.call.error, err=True)
 
 
 @app.command()

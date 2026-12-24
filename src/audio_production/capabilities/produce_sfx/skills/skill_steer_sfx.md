@@ -1,6 +1,6 @@
 `steer-sfx` sends a message to an agent `produce-sfx` started in a workspace while it works, from any process, such
 as for a run started with `--detach`. The process running the agent delivers it within a second or so. It cannot
-change a call already sent to ElevenLabs. Once the run has ended, send the message as the prompt of `produce-sfx`,
+change a call already sent to the audio provider. Once the run has ended, send the message as the prompt of `produce-sfx`,
 which goes on in the same session.
 
 ```bash

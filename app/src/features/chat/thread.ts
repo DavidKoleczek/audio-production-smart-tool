@@ -13,7 +13,8 @@ const APP = "app";
 const ELEVENLABS = "elevenlabs";
 const LISTEN = "listen";
 // The tool's own commands that make a sound and save a take, which read better as the sound than as the command.
-const CREATE = /audio-production(?:\.cmd)?\s+create-elevenlabs-sfx\b/;
+const CREATE =
+  /audio-production(?:\.cmd)?\s+create-(?:elevenlabs|chatgpt)-sfx\b/;
 const SAVE = /audio-production(?:\.cmd)?\s+save-sfx\b/;
 // The tool's own command an agent names its chat with, and nothing else but a change to the workspace's folder before it.
 const NAMES_CHAT =
@@ -40,6 +41,14 @@ const TOOLS: Record<string, Words> = {
   Skill: { done: "Read the skill", doing: "Reading the skill", icon: "file" },
   fileChange: { done: "Edited", doing: "Editing", icon: "file-edit" },
   webSearch: { done: "Searched", doing: "Searching", icon: "search" },
+  WebSearch: { done: "Searched", doing: "Searching", icon: "search" },
+  WebFetch: { done: "Read", doing: "Reading", icon: "link-out" },
+  ToolSearch: {
+    done: "Looked up tools",
+    doing: "Looking up tools",
+    icon: "search",
+  },
+  imageView: { done: "Looked at", doing: "Looking at", icon: "file" },
 };
 // An agent makes sounds with the tool's own command. When it calls ElevenLabs directly instead, these word its steps.
 const ELEVENLABS_TOOLS: Record<string, Words> = {
@@ -123,7 +132,7 @@ export type StepState = "running" | "done" | "failed" | "unfinished";
 
 /**
  * One step as a row shows it: a plain verb, what it worked on, and how it went. A tool call, with what it was called
- * with and what came back; or a stretch of reasoning, with the agent's own summary of it.
+ * with and what came back; or a stretch of reasoning, with the agent's own summary of it when it gave one.
  */
 export type Step = {
   kind: "tool" | "reasoning";
@@ -364,6 +373,9 @@ function asked(runId: string, callId: string, event: RunEvent): SfxCall {
   const command = commandOf(event);
   return {
     id: callId,
+    audio_provider: command.includes("create-chatgpt-sfx")
+      ? "chatgpt"
+      : "elevenlabs",
     run_id: runId,
     tool_call_id: callId,
     resumed_by: [],
@@ -390,7 +402,7 @@ function headline(summary: string): string {
     .trim();
 }
 
-function reasoning(runId: string, event: RunEvent, summary: string): Step {
+function reasoning(runId: string, event: RunEvent): Step {
   return {
     kind: "reasoning",
     key: `${runId}:reasoning:${event.time}`,
@@ -398,14 +410,14 @@ function reasoning(runId: string, event: RunEvent, summary: string): Step {
     verb: "Reasoned",
     doing: "Reasoning",
     icon: "thought",
-    target: headline(summary),
+    target: "",
     state: "running",
     started: event.time,
     finished: null,
     error: null,
     input: {},
     output: null,
-    summary,
+    summary: null,
   };
 }
 
@@ -471,7 +483,7 @@ function turnOf(
         : [],
     ),
   );
-  // The reasoning nothing has followed yet, which whatever comes next ends.
+  // The reasoning that has not ended yet.
   let thinking: Step | null = null;
   const stepsIn = (time: string): Extract<Block, { kind: "steps" }> => {
     const lastBlock = turn.blocks.at(-1);
@@ -494,14 +506,38 @@ function turnOf(
     if (event.kind === "started") {
       continue;
     }
-    if (thinking) {
+    const kind = event.kind === "agent" ? text(event.data.kind) : null;
+    const said = text(event.data.text) ?? "";
+    // What the agent does next ends reasoning whose own end was not reported. A command's result or a message to the
+    // agent can come while it reasons.
+    if (
+      thinking &&
+      (kind === "reasoning_started" ||
+        kind === "tool_call" ||
+        kind === "message")
+    ) {
+      thinking.finished = event.time;
+      thinking = null;
+    }
+    if (
+      kind === "reasoning_started" ||
+      // A run made before starts were kept has only its summaries.
+      (kind === "reasoning" && !thinking && said.trim())
+    ) {
+      thinking = reasoning(run.id, event);
+      turn.steps.push(thinking);
+      stepsIn(event.time).steps.push(thinking);
+    }
+    if (thinking && kind === "reasoning") {
+      if (said.trim()) {
+        thinking.summary = said;
+        thinking.target = headline(said);
+      }
       thinking.finished = event.time;
       thinking = null;
     }
     if (event.kind === "agent") {
-      const kind = text(event.data.kind);
       const data = record(event.data.data);
-      const said = text(event.data.text) ?? "";
       const callId = text(data.tool_call_id) ?? "";
       if (kind === "tool_call") {
         // A command that makes sounds shows as their cards in place of a step, and one that goes on with a sound as
@@ -555,10 +591,6 @@ function turnOf(
               ? firstLine(step.output ?? "") || "It failed."
               : null;
         }
-      } else if (kind === "reasoning" && said.trim()) {
-        thinking = reasoning(run.id, event, said);
-        turn.steps.push(thinking);
-        stepsIn(event.time).steps.push(thinking);
       } else if (kind === "message" && said.trim()) {
         turn.blocks.push({
           kind: "said",

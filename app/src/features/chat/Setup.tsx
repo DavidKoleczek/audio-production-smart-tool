@@ -14,6 +14,7 @@ import { useActivity } from "@/features/chat/activity";
 import {
   checkProviders,
   elevenLabsSignIn,
+  soundSignIn,
   providerLabel,
   useStanding,
 } from "@/features/chat/agents";
@@ -151,6 +152,7 @@ function InstallProvider({
 export function Setup() {
   const { read, flow, credits } = useActivity();
   const { agents, audio, checking, error } = useStanding();
+  const sound = soundSignIn(audio);
   const { app } = useWindowsApp();
   // How to install one by hand is not for the person whose Windows app installs it.
   const byApp = (status: AgentProviderStatus) => app && !status.installed;
@@ -175,7 +177,7 @@ export function Setup() {
               </p>
             </>
           ) : (
-            <p>Credits show once a sound has been made.</p>
+            <p>Credits show after the first ElevenLabs sound.</p>
           )}
           {flow ? (
             <div className="mt-1.5 flex items-center justify-between gap-2">
@@ -191,9 +193,19 @@ export function Setup() {
             </div>
           ) : (
             <p className="mt-1">
-              The agent makes a flow for this workspace with the first sound.
+              The first ElevenLabs sound creates a flow for this workspace.
             </p>
           )}
+        </section>
+      )}
+      {sound && (
+        <section className="px-2 pb-2.5">
+          <h3 className="mb-1.5 text-label text-ink-muted">ChatGPT Sound</h3>
+          <p>
+            {sound.signed_in
+              ? "Available through Codex for both agents."
+              : sound.problem}
+          </p>
         </section>
       )}
       <section className="px-2 pb-2.5">

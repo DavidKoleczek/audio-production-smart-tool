@@ -10,7 +10,7 @@ from audio_production.schemas import ReasoningEffort
 
 # How a steering message lands: in the current turn, or when the agent next reads input.
 Steering = Literal["mid-turn", "queued"]
-AgentEventKind = Literal["message", "reasoning", "tool_call", "tool_result", "usage", "terminal"]
+AgentEventKind = Literal["message", "reasoning_started", "reasoning", "tool_call", "tool_result", "usage", "terminal"]
 # Both agent providers name MCP servers in their config and in what they call a server's tools by this.
 MCP_SERVER_NAME_PATTERN = r"^[A-Za-z0-9_-]+$"
 
@@ -26,9 +26,6 @@ class McpServer(BaseModel):
     url: str | None = Field(default=None, description="A remote server's streamable HTTP address")
     command: list[str] = Field(
         default_factory=list, description="A local server's program and its arguments, which serves over stdio"
-    )
-    enabled_tools: list[str] | None = Field(
-        default=None, description="The only tools of the server the agent sees and may call; None for every one"
     )
 
     @model_validator(mode="after")
@@ -75,6 +72,9 @@ class AgentRequest(BaseModel):
 
 class AgentEvent(BaseModel):
     """One thing the agent did, in the same shape for every agent provider; `terminal` comes last, once.
+
+    `reasoning` ends the reasoning that `reasoning_started` began, and its text is the agent's own summary of it, empty
+    when it gave none.
 
     A call to a tool of one of the request's MCP servers names the server in `data["server"]` and the tool by its own
     name in `data["tool_name"]`.

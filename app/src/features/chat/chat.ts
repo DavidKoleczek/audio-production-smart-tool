@@ -42,6 +42,17 @@ export type Reference = {
   error: string | null;
 };
 
+/** What the sounds of a request are made with, of what the app keeps for the workspace. */
+export type SoundSettings = Pick<
+  AppSfxPicks,
+  | "audio_provider"
+  | "sfx_model"
+  | "duration_seconds"
+  | "prompt_influence"
+  | "loop"
+  | "takes"
+>;
+
 /** A request that was sent and whose run is not listed yet, which starting its agent's process takes a moment. */
 export type Pending = {
   /** The key of the conversation it goes on in; null for a new one. */
@@ -64,6 +75,11 @@ type Chat = {
   drafts: Record<string, string>;
   /** The files attached to it, by the same key. */
   references: Record<string, Reference[]>;
+  /**
+   * What the sounds of a conversation's next message are made with, by the same key, when a sound was inserted into it.
+   * It stands in for the workspace's until the message is sent or cleared.
+   */
+  inserted: Record<string, SoundSettings>;
   pending: Pending | null;
   /** The model picked for the next message of a conversation, by its key, until the message is sent. */
   agents: Record<string, SessionAgent>;
@@ -82,6 +98,7 @@ const EMPTY: Chat = {
   writing: false,
   drafts: {},
   references: {},
+  inserted: {},
   pending: null,
   agents: {},
   newFlow: false,
@@ -170,7 +187,11 @@ export function pickAgent(key: string, agent: SessionAgent) {
 }
 
 export function setDraft(key: string, text: string) {
-  set({ drafts: { ...state.drafts, [key]: text } });
+  const inserted = { ...state.inserted };
+  if (text.trim() === "") {
+    delete inserted[key];
+  }
+  set({ drafts: { ...state.drafts, [key]: text }, inserted });
 }
 
 /** Add `text` to what is written under `key`, on lines of its own. */
@@ -179,13 +200,25 @@ export function insertIntoDraft(key: string, text: string) {
   setDraft(key, before ? `${before}\n\n${text}` : text);
 }
 
-/** Bring the message of a conversation into view with `text` added to it, for the person to go on from. */
-export function writeMessage(thread: Thread | null, text: string) {
+/**
+ * Bring the message of a conversation into view with `text` added to it, for the person to go on from. Its sounds are
+ * made with `settings`, and those of later messages with what the workspace has.
+ */
+export function writeMessage(
+  thread: Thread | null,
+  text: string,
+  settings: SoundSettings,
+) {
   if (thread) {
     selectThread(thread.key);
   }
-  insertIntoDraft(thread?.key ?? NEW_CHAT, text);
-  set({ writing: true });
+  const key = thread?.key ?? NEW_CHAT;
+  insertIntoDraft(key, text);
+  set({
+    inserted: { ...state.inserted, [key]: settings },
+    newFlow: false,
+    writing: true,
+  });
 }
 
 /** The cursor is in the message box. */
@@ -359,6 +392,19 @@ export function updatePicks(change: Partial<AppSfxPicks>) {
   }));
 }
 
+/** Change what the sounds of the next message of a conversation are made with. */
+export function updateSoundSettings(
+  key: string,
+  change: Partial<SoundSettings>,
+) {
+  const inserted = state.inserted[key];
+  if (inserted) {
+    set({ inserted: { ...state.inserted, [key]: { ...inserted, ...change } } });
+  } else {
+    updatePicks(change);
+  }
+}
+
 /** The files as the tools take them. */
 function sentOf(references: Reference[]): SentReference[] {
   return references.map(({ id, uploaded }) =>
@@ -378,14 +424,19 @@ function requestOf(
 ): ProduceSfxArguments {
   return {
     prompt: text,
+    audio_provider: picks.audio_provider,
     references: sentOf(references),
     // One picked that is no longer offered is left to the tool.
-    sfx_model: sfx?.models.find((model) => model === picks.sfx_model) ?? null,
+    sfx_model:
+      picks.audio_provider === "chatgpt"
+        ? null
+        : (sfx?.models.find((model) => model === picks.sfx_model) ?? null),
     duration_seconds: picks.duration_seconds,
-    prompt_influence: picks.prompt_influence,
+    prompt_influence:
+      picks.audio_provider === "chatgpt" ? null : picks.prompt_influence,
     loop: picks.loop,
     takes: picks.takes,
-    new_flow: newFlow,
+    new_flow: picks.audio_provider === "elevenlabs" && newFlow,
     chat: thread?.key ?? null,
     agent_provider: agent.entry.agent_provider,
     model: agent.entry.id,
@@ -393,10 +444,18 @@ function requestOf(
   };
 }
 
-/** Put a message that could not be sent back in the box, with its files. */
-function putBack(key: string, text: string, references: Reference[]) {
+/** Put a message that could not be sent back in the box, with its files and the settings inserted with it. */
+function putBack(
+  key: string,
+  text: string,
+  references: Reference[],
+  settings: SoundSettings | undefined,
+) {
   setDraft(key, text);
   setReferences(key, [...references, ...referencesOf(key)]);
+  if (settings) {
+    set({ inserted: { ...state.inserted, [key]: settings } });
+  }
 }
 
 /**
@@ -413,6 +472,7 @@ export async function sendMessage(
 ): Promise<void> {
   const text = (state.drafts[key] ?? "").trim();
   const references = referencesOf(key);
+  const settings = state.inserted[key];
   const waiting = references.some((each) => each.arriving || each.error);
   if (!text || waiting || state.pending !== null || state.telling) {
     return;
@@ -427,7 +487,7 @@ export async function sendMessage(
       void readSfxActivityOn();
     } catch (cause) {
       if (sentIn === generation) {
-        putBack(key, text, references);
+        putBack(key, text, references, settings);
         set({ error: describe(cause) });
       }
     } finally {
@@ -471,7 +531,7 @@ export async function sendMessage(
     }
   } catch (cause) {
     if (sentIn === generation) {
-      putBack(key, text, references);
+      putBack(key, text, references, settings);
       set({ pending: null, writing, error: describe(cause) });
     }
   }

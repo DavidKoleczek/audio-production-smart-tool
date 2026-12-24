@@ -3,6 +3,10 @@ faked."""
 
 import asyncio
 import base64
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from datetime import timedelta
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -30,22 +34,16 @@ from typer.testing import CliRunner
 from audio_production import lib
 from audio_production.capabilities.app import tabs as app_tabs
 from audio_production.capabilities.app.settings import read_app_state, save_app_state
-from audio_production.capabilities.produce_sfx import (
-    calls,
-    canvas,
-    creating,
-    flows,
-    listening,
-    produce,
-    prompting,
-    saving,
-    tooling,
-)
-from audio_production.capabilities.produce_sfx.store import located
+from audio_production.capabilities.produce_sfx import produce
+from audio_production.capabilities.produce_sfx.agent_setup import agent_request, listening, prompting
+from audio_production.capabilities.produce_sfx.providers import chatgpt, elevenlabs_flows, elevenlabs_saving
+from audio_production.capabilities.produce_sfx.providers import elevenlabs as elevenlabs_provider
+from audio_production.capabilities.produce_sfx.storage import calls, records
+from audio_production.capabilities.produce_sfx.storage.files import located
 from audio_production.cli import app
 from audio_production.core.skill import DISTRIBUTION
 from audio_production.intelligence import interface
-from audio_production.intelligence.interface import not_signed_in
+from audio_production.intelligence.interface import McpCall, not_signed_in
 from audio_production.schemas import (
     AGENT_PROVIDERS,
     AUDIO_FOLDER,
@@ -61,8 +59,9 @@ from audio_production.schemas import (
     SfxParameters,
     SfxRecord,
 )
+from audio_production.shared import sound
 from audio_production.shared.audio import ffmpeg
-from audio_production.shared.elevenlabs import ELEVENLABS, HIDDEN_ELEVENLABS
+from audio_production.shared.elevenlabs import ELEVENLABS
 from audio_production.shared.runs import references, runs, store
 
 runner = CliRunner()
@@ -82,6 +81,216 @@ def agent(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFact
     return fake_elevenlabs(monkeypatch, tmp_path_factory.mktemp("elevenlabs"))
 
 
+def test_chatgpt_makes_wav_takes_in_the_same_chat_and_recovers_a_pending_take_without_resubmitting(
+    workspace: Path, agent: FakeSfxAgent, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    place = located(workspace)
+    data = {"wav": tone(workspace / "ring.wav").read_bytes(), "dat": b"state"}
+    sent: list[tuple[str, dict[str, Any]]] = []
+    resources = [
+        {
+            "type": "resource_link",
+            "mimeType": mime,
+            "size": len(data[ext]),
+            "_meta": {"openai/downloadUrl": f"https://sdmnt1.oaiusercontent.com/{ext}"},
+        }
+        for ext, mime in (("wav", "audio/wav"), ("dat", "application/octet-stream"))
+    ]
+    complete = {"content": [*resources, {"type": "text", "text": "Task ID: audiogen_private"}]}
+    pending = {"structuredContent": {"status": "pending", "task_id": "audiogen_private", "retry_after_seconds": 20}}
+    lost: dict[str, Any] = {}
+    answers: list[dict[str, Any]] = [
+        complete,
+        complete,
+        pending,
+        complete,
+        {"isError": True, "structuredContent": {"error_code": "moderation_blocked"}},
+    ]
+
+    async def call(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        sent.append((tool, arguments))
+        answer = answers.pop(0)
+        if answer is lost:
+            raise AudioProductionError("Codex did not confirm the result.", "mcp-call-failed")
+        return answer
+
+    @asynccontextmanager
+    async def connection() -> AsyncGenerator[McpCall]:
+        yield call
+
+    class Download(BytesIO):
+        status = 200
+
+    class Host:
+        def open(self, url: str, timeout: int) -> Download:
+            return Download(data[url.rsplit("/", 1)[1]])
+
+    monkeypatch.setattr(sound, "connection", connection)
+    monkeypatch.setattr(sound, "build_opener", lambda handler: Host())
+    monkeypatch.setattr(sound, "WAIT_SECONDS", 10)
+    fake_provider(monkeypatch, agent)
+
+    async def ring(run: FakeSfxRun) -> None:
+        await run.creates("phone", "Rotary phone ringing", tab="Phones")
+        run.finishes("Two rings.")
+
+    agent.behavior = ring
+    produced = runner.invoke(
+        app,
+        [
+            "produce-sfx",
+            "A phone",
+            "--audio-provider",
+            "chatgpt",
+            "--agent-provider",
+            "claude",
+            "--duration-seconds",
+            "1.2",
+            "--takes",
+            "2",
+            "--loop",
+        ],
+    )
+    assert produced.exit_code == 0, produced.output
+    request = agent.runs[0].request
+    # A run for ChatGPT starts also when ElevenLabs is not signed in.
+    assert ELEVENLABS not in request.mcp_servers
+    assert "Make each sound with `audio-production create-chatgpt-sfx`" in request.prompt
+    assert [tool for tool, _ in sent] == ["sound.generate_audio"] * 2
+    for _, arguments in sent:
+        assert arguments["seconds"] == 1.2
+        assert arguments["caption"]["description"].startswith("Rotary phone ringing")
+        assert "seamless loop" in arguments["caption"]["description"]
+    activity = lib.read_sfx_activity()
+    [made] = activity.calls
+    assert made.audio_provider == "chatgpt"
+    assert made.tool_call_id
+    assert made.status == "completed"
+    assert activity.flow is None
+    assert made.node_id is None
+    assert made.model is None
+    files = [take.files[0] for take in made.takes]
+    assert lib.list_tabs().tabs[0].audio == files == ["phone.wav", "phone-2.wav"]
+    for file in files:
+        assert (place.root / file).read_bytes() == data["wav"]
+        record = records.record_named(place.folder, file)
+        assert record
+        assert record.audio_provider == "chatgpt"
+        assert record.duration_seconds == 1
+        assert (place.folder / "sound" / f"{record.generation_id}.dat").read_bytes() == data["dat"]
+    assert not list(place.root.rglob("*.mp3"))
+    assert "audiogen_private" not in activity.model_dump_json()
+    assert "oaiusercontent" not in (place.folder / calls.CALLS).read_text()
+
+    lib.move_audio("phone-2.wav", "new/phone.wav")
+    retake = ["create-chatgpt-sfx", "--name", "new/phone", "--json"]
+    waiting = runner.invoke(app, retake)
+    assert waiting.exit_code != 0
+    assert "still generating" in str(waiting.exception)
+    recovered = runner.invoke(app, retake)
+    assert recovered.exit_code == 0, recovered.output
+    result = SfxCreated.model_validate_json(recovered.stdout)
+    assert result.saved[0].name == "new/phone-2.wav"
+    assert result.call.prompt == made.prompt
+    assert result.call.parameters == made.parameters
+    assert sent[-1] == ("sound.get_audio_result", {"task_id": "audiogen_private"})
+    assert not calls.load(place.folder).unsaved
+    blocked = runner.invoke(app, retake)
+    assert blocked.exit_code != 0
+    assert "Sound blocked this clip." in str(blocked.exception)
+    assert len(sent) == 5
+    assert lib.read_sfx_activity().calls[-1].status == "failed"
+
+    # A submission lost before Sound named its task is made anew by the same request.
+    bell = ["create-chatgpt-sfx", "--name", "bell.wav", "--prompt", "A bell", "--json"]
+    working = {"structuredContent": {"status": "pending", "task_id": "audiogen_private", "retry_after_seconds": 1}}
+    busy = {"isError": True, "structuredContent": {"error_code": "resource_exhausted", "retry_after_seconds": 1}}
+    wav_only = {**complete, "content": [resources[0]]}
+    answers += [lost, working, busy, wav_only, {"isError": True, "structuredContent": {"status": "failed"}}]
+    assert runner.invoke(app, bell).exit_code != 0
+    # Being busy as it is checked on does not lose the take, nor does what goes wrong once its audio is there.
+    result = SfxCreated.model_validate_json(runner.invoke(app, bell).stdout)
+    assert ([record.name for record in result.saved], result.call.error) == (["bell.wav"], None)
+    assert [tool for tool, _ in sent[5:]] == ["sound.generate_audio"] * 2 + ["sound.get_audio_result"] * 3
+    # A task Sound no longer knows is dropped, so the request after makes the take anew.
+    answers += [pending, {"structuredContent": {"status": "unknown"}}, complete]
+    outcomes = [runner.invoke(app, [*bell, "--loop"]).exit_code for _ in range(3)]
+    assert ([code != 0 for code in outcomes], answers) == ([True, True, False], [])
+    assert [tool for tool, _ in sent[-3:]] == ["sound.generate_audio", "sound.get_audio_result", "sound.generate_audio"]
+    assert not calls.load(place.folder).unsaved
+
+    # A retake keeps the settings of the last take, unless it asks for the defaults.
+    answers += [complete, complete]
+    kept, reset = (
+        SfxCreated.model_validate_json(runner.invoke(app, [*bell, *more]).stdout).call.parameters
+        for more in ([], ["--defaults"])
+    )
+    assert ((kept.duration_seconds, kept.loop), (reset.duration_seconds, reset.loop)) == ((5, True), (5, None))
+
+    # Waiting for several takes ends before the agent's shell gives up on the command, which then goes on with the rest.
+    async def chimes(run: FakeSfxRun) -> None:
+        made = [await run.creates("chime.wav", "A chime", takes=2)]
+        # A take the user deletes meanwhile stays deleted.
+        lib.delete_audio("chime.wav")
+        made.append(await run.creates("chime.wav", "A chime", takes=2))
+        assert [[record.name for record in each.saved] for each in made] == [["chime.wav"], ["chime-1.wav"]]
+        assert "Make the same request again" in str(made[0].call.error)
+        assert made[1].call.error is None
+        run.finishes("Two chimes.")
+
+    agent.behavior = chimes
+    answers += [complete, complete]
+    with monkeypatch.context() as patch:
+        patch.setattr(chatgpt, "AGENT_WAIT_SECONDS", 0)
+        assert runner.invoke(app, ["produce-sfx", "A chime", "--audio-provider", "chatgpt"]).exit_code == 0
+
+    agent.behavior = says("Kept the provider.")
+    assert runner.invoke(app, ["produce-sfx", "Keep the same provider"]).exit_code == 0
+    assert "Make each sound with `audio-production create-chatgpt-sfx`" in agent.runs[-1].request.prompt
+
+    # One request can use both providers, whichever is selected, and each makes its sounds with what the user picked.
+    async def engines(run: FakeSfxRun) -> None:
+        for provider in ("elevenlabs", "chatgpt"):
+            await run.creates("diesel", "A diesel engine starting", provider=provider, tab="Diesel")
+        run.finishes("One of each.")
+
+    agent.behavior = engines
+    answers += [complete]
+    both = ["produce-sfx", "A diesel engine with both", "--audio-provider", "elevenlabs", "--duration-seconds", "1.5"]
+    result = runner.invoke(app, both)
+    assert result.exit_code == 0, result.output
+    assert agent.runs[-1].request.resume == agent.runs[0].session_id
+    assert "Make each sound with `audio-production create-elevenlabs-sfx`" in agent.runs[-1].request.prompt
+    made_by = {call.audio_provider: call for call in lib.read_sfx_activity().calls[-2:]}
+    assert {provider: call.takes[0].files for provider, call in made_by.items()} == {
+        "elevenlabs": ["diesel.mp3"],
+        "chatgpt": ["diesel.wav"],
+    }
+    assert [call.parameters.duration_seconds for call in made_by.values()] == [1.5, 1.5]
+
+    # A length only ChatGPT takes is refused for ElevenLabs, until the agent passes one of its own.
+    async def long(run: FakeSfxRun) -> None:
+        with pytest.raises(AudioProductionError, match="less than or equal to 30"):
+            await run.creates("engine", "An engine", provider="elevenlabs")
+        await run.creates("engine", "An engine", provider="elevenlabs", duration_seconds=2)
+        run.finishes("One engine.")
+
+    agent.behavior = long
+    assert (
+        runner.invoke(
+            app, ["produce-sfx", "Switch back", "--audio-provider", "chatgpt", "--duration-seconds", "180"]
+        ).exit_code
+        == 0
+    )
+    for options in (
+        ["--audio-provider", "elevenlabs", "--duration-seconds", "30.1"],
+        ["--audio-provider", "chatgpt", "--new-flow"],
+        ["--audio-provider", "chatgpt", "--duration-seconds", "1.23"],
+    ):
+        assert runner.invoke(app, ["produce-sfx", "Invalid", *options]).exit_code != 0
+    assert len(agent.runs) == 5
+
+
 async def retakes_the_door_slam(run: FakeSfxRun) -> None:
     """An agent that makes its sound again another way, and saves its last take over the first."""
     await run.creates("doors/slam", "Deeper door slam", prompt_influence=0.6)
@@ -99,7 +308,7 @@ async def test_a_request_makes_a_flow_and_a_sound_saves_it_with_its_record_and_a
     hears = IntelligenceModel(
         agent_provider="codex", id="hears-1", label="Hears 1", reasoning_efforts=["low"], hearing=True
     )
-    monkeypatch.setattr(produce, "INTELLIGENCE_MODELS", (hears,))
+    monkeypatch.setattr(listening, "INTELLIGENCE_MODELS", (hears,))
     agent.behavior = makes_a_door_slam
     notes = [workspace / "notes.txt", workspace / "old" / "notes.txt"]
     notes[1].parent.mkdir()
@@ -121,7 +330,7 @@ async def test_a_request_makes_a_flow_and_a_sound_saves_it_with_its_record_and_a
     given = references.files(store.run_folder(place.folder, run.run_id), kept_as, workspace)
     activity = lib.read_sfx_activity()
     since = lib.read_sfx_activity(after=activity.cursor)
-    kept = place.folder / saving.RECORDS / "doors/slam.mp3.json"
+    kept = place.folder / records.RECORDS / "doors/slam.mp3.json"
     record = SfxRecord.model_validate_json(kept.read_text(encoding="utf-8"))
     tabs = lib.list_tabs()
     agent.behavior = retakes_the_door_slam
@@ -135,17 +344,16 @@ async def test_a_request_makes_a_flow_and_a_sound_saves_it_with_its_record_and_a
     moved = await switched.result()
     chats = [each.chat for each in lib.read_sfx_activity().runs]
 
-    # The agent runs in the workspace on the model asked for, which hears, with the tool and its skills, and makes
-    # sounds only through the tool.
+    # The agent runs in the workspace on the model asked for, which hears, with the tool, its skills, and
+    # ElevenLabs's own tools.
     request, resumed = agent.runs[0].request, agent.runs[1].request
     assert (request.workspace, request.model) == (workspace, hears.id)
-    assert request.mcp_servers == [HIDDEN_ELEVENLABS, listening.server(workspace)]
-    assert HIDDEN_ELEVENLABS.enabled_tools == []
+    assert request.mcp_servers == [ELEVENLABS, listening.server(workspace)]
     assert "-m audio_production.cli" in (request.path_directories[0] / DISTRIBUTION).read_text(encoding="utf-8")
     skills = {path.parent.name for directory in request.skill_directories for path in directory.glob("*/SKILL.md")}
-    assert skills == {*tooling.CRAFT_SKILLS, DISTRIBUTION}
+    assert skills == {"prompting-elevenlabs-sounds", "prompting-chatgpt-sounds", DISTRIBUTION}
     assert (request.resume, request.session_directory) == (None, place.folder / store.SESSIONS)
-    # A new session is told the request, the audio there, what was picked, and the craft and the command in full.
+    # A new session is told the request, the audio there, what was picked, and the prompting skills and the commands in full.
     for told in (
         "A heavy door slam.",
         prompting.references(given, hears=True, workspace=workspace) + "\n" + prompting.audio(["theme.wav"]),
@@ -154,8 +362,10 @@ async def test_a_request_makes_a_flow_and_a_sound_saves_it_with_its_record_and_a
         prompting.picks(SfxParameters(duration_seconds=1), takes=None),
         prompting.LISTENS,
         str(workspace),
-        tooling.craft_skill(prompting.CRAFT),
+        agent_request.prompting_skill("elevenlabs"),
         lib.skill("create-elevenlabs-sfx"),
+        agent_request.prompting_skill("chatgpt"),
+        lib.skill("create-chatgpt-sfx"),
     ):
         assert told in request.prompt
     assert "$" not in request.prompt.replace("${", "")
@@ -202,8 +412,8 @@ async def test_a_request_makes_a_flow_and_a_sound_saves_it_with_its_record_and_a
     assert activity.cursor is not None
     assert activity.cursor.startswith(f"{run.run_id}:")
     assert activity.flow is not None
-    assert (activity.flow.id, activity.flow.name) == (FLOW, flows.NAME.format(workspace=workspace.name))
-    assert activity.flow.url == flows.FLOW_URL.format(flow_id=FLOW)
+    assert (activity.flow.id, activity.flow.name) == (FLOW, elevenlabs_flows.NAME.format(workspace=workspace.name))
+    assert activity.flow.url == elevenlabs_flows.FLOW_URL.format(flow_id=FLOW)
     assert activity.credits is not None
     assert (activity.credits.used, activity.credits.limit) == (260, 10000)
     [call] = activity.calls
@@ -213,7 +423,7 @@ async def test_a_request_makes_a_flow_and_a_sound_saves_it_with_its_record_and_a
     assert call.finished is not None
     assert events[1].time < call.time < call.finished < events[2].time
     assert (call.status, call.prompt) == ("completed", "Heavy wooden door slamming shut, deep resonant thud")
-    assert call.node_url == flows.node_url(FLOW, "NODE1")
+    assert call.node_url == elevenlabs_flows.node_url(FLOW, "NODE1")
     assert call.parameters.model_dump() == {"duration_seconds": 1, "prompt_influence": 0.3, "loop": False}
     assert [take.model_dump() for take in call.takes] == [
         {
@@ -238,7 +448,7 @@ async def test_a_request_makes_a_flow_and_a_sound_saves_it_with_its_record_and_a
         prompting.picks(SfxParameters(), takes=2),
         hears=False,
     )
-    assert tooling.craft_skill(prompting.CRAFT) not in resumed.prompt
+    assert agent_request.prompting_skill("elevenlabs") not in resumed.prompt
     assert [event.run_id for event in after.events] == [again.run_id] * len(after.events)
     assert [event.kind for event in after.events][0::5] == ["started", "finished"]
     first, second = after.calls
@@ -273,14 +483,14 @@ async def test_a_request_makes_a_flow_and_a_sound_saves_it_with_its_record_and_a
     assert "<chat>" not in agent.runs[0].request.prompt
     assert chats == [run.run_id] * 3
     # A project commits the records, and nothing else the tool keeps.
-    committed = f"!/{place.folder.name}/{saving.RECORDS}/**"
+    committed = f"!/{place.folder.name}/{records.RECORDS}/**"
     assert committed in (place.data / ".gitignore").read_text(encoding="utf-8")
 
 
 async def test_agents_work_at_once_each_in_a_session_of_its_own_and_are_steered_and_stopped_from_any_process(
     agent: FakeSfxAgent, workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(produce, "INTELLIGENCE_MODELS", ())
+    monkeypatch.setattr(listening, "INTELLIGENCE_MODELS", ())
 
     async def makes_a_sound_that_takes_long(fake: FakeSfxRun) -> None:
         fake.names_its_chat("Lasers")
@@ -386,7 +596,7 @@ async def test_agents_work_at_once_each_in_a_session_of_its_own_and_are_steered_
     assert kept == "Laser zaps"
     assert [each.value.reason for each in (unnamed, of_no_run, unknown)] == ["invalid-request"] * 2 + ["no-such-run"]
     # A model not known to hear gets no tool to listen with, and is told how to check a sound instead.
-    assert agent.runs[0].request.mcp_servers == [HIDDEN_ELEVENLABS]
+    assert agent.runs[0].request.mcp_servers == [ELEVENLABS]
     assert (agent.runs[0].request.model, agent.runs[0].request.reasoning_effort) == (
         DEFAULT_INTELLIGENCE_MODELS["claude"],
         DEFAULT_REASONING_EFFORTS["claude"],
@@ -419,7 +629,7 @@ async def test_sounds_made_at_once_are_each_kept_from_the_start_and_through_ever
 ) -> None:
     elevenlabs = agent.elevenlabs
     sounds = {"ui/coin": "Coin pickup, bright chime", "ui/coin-heavy": "Heavy coin pickup, low chime"}
-    monkeypatch.setattr(creating, "WAIT_SECONDS", 0)
+    monkeypatch.setattr(elevenlabs_provider, "WAIT_SECONDS", 0)
 
     async def makes_two_at_once_and_goes_on_with_them(fake: FakeSfxRun) -> None:
         tries = [fake.creates(name, prompt, duration_seconds=1) for name, prompt in reversed(sounds.items())]
@@ -526,7 +736,10 @@ async def test_a_run_whose_agent_cannot_start_fails_saying_why_and_a_request_tha
         ("doors/slam", next_run.run_id, "FLOW2"),
     ]
     assert activity.flow is not None
-    assert (activity.flow.id, activity.flow.name) == ("FLOW2", f"{flows.NAME.format(workspace=workspace.name)} 2")
+    assert (activity.flow.id, activity.flow.name) == (
+        "FLOW2",
+        f"{elevenlabs_flows.NAME.format(workspace=workspace.name)} 2",
+    )
     assert refused == {
         "empty": "invalid-request",
         "takes": "invalid-request",
@@ -545,10 +758,10 @@ async def test_a_run_whose_agent_cannot_start_fails_saying_why_and_a_request_tha
 def test_a_sound_is_made_from_a_prompt_in_the_next_place_on_the_flow_and_its_name_makes_it_again(
     agent: FakeSfxAgent, workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(canvas, "COLUMNS", 3)
-    monkeypatch.setattr(canvas, "COLUMN_WIDTH", 500)
-    monkeypatch.setattr(canvas, "ROW_HEIGHT", 300)
-    monkeypatch.setattr(canvas, "ELEVENLABS_GAP", 400)
+    monkeypatch.setattr(elevenlabs_flows, "COLUMNS", 3)
+    monkeypatch.setattr(elevenlabs_flows, "COLUMN_WIDTH", 500)
+    monkeypatch.setattr(elevenlabs_flows, "ROW_HEIGHT", 300)
+    monkeypatch.setattr(elevenlabs_flows, "ELEVENLABS_GAP", 400)
     elevenlabs = agent.elevenlabs
     slam = ["create-elevenlabs-sfx", "--name", "doors/slam"]
 
@@ -647,14 +860,14 @@ async def test_a_sound_stays_with_the_chat_and_the_prompt_that_made_it_as_its_fi
     agent: FakeSfxAgent, workspace: Path, monkeypatch: pytest.MonkeyPatch, trashed: Path
 ) -> None:
     place = located(workspace)
-    give = saving.download
+    give = elevenlabs_saving.download
 
     def gives_each_take_its_own(url: str, path: Path) -> None:
         give(url, path)
         with path.open("ab") as file:
             file.write(url.encode())
 
-    monkeypatch.setattr(saving, "download", gives_each_take_its_own)
+    monkeypatch.setattr(elevenlabs_saving, "download", gives_each_take_its_own)
 
     def made_calls() -> list[SfxCall]:
         return [call for call in lib.read_sfx_activity().calls if call.takes]
@@ -671,8 +884,8 @@ async def test_a_sound_stays_with_the_chat_and_the_prompt_that_made_it_as_its_fi
     lib.move_audio("DOORS/slam.mp3", "doors/thud")
     lib.move_folder("doors", "props/doors")
     renamed, tabs = sounds(), lib.list_tabs().tabs
-    record = saving.record(place.folder, "props/doors/thud.mp3")
-    recorded = saving.recorded(place.folder)
+    record = records.record_named(place.folder, "props/doors/thud.mp3")
+    recorded = records.recorded(place.folder)
     with pytest.raises(AudioProductionError) as old_name:
         lib.view_audio("doors/slam.mp3")
     with pytest.raises(AudioProductionError) as no_prompt:
@@ -741,7 +954,7 @@ async def test_a_sound_stays_with_the_chat_and_the_prompt_that_made_it_as_its_fi
     assert settled == AudioRelinking()
     after = [(set(call.takes[0].files), call.takes[0].deleted) for call in made_calls()]
     assert after == [({"boom.mp3", "bell.mp3"}, False), ({"final/thud-2.mp3"}, False), ({"doors/slam.mp3"}, False)]
-    assert sorted(saving.recorded(place.folder)) == ["bell.mp3", "boom.mp3", "doors/slam.mp3", "final/thud-2.mp3"]
+    assert sorted(records.recorded(place.folder)) == ["bell.mp3", "boom.mp3", "doors/slam.mp3", "final/thud-2.mp3"]
     assert "props/doors/thud-2.mp3 is now final/thud-2.mp3" in agent.runs[2].request.prompt
 
 
@@ -840,6 +1053,8 @@ async def test_a_sound_not_seen_through_is_gone_on_with_uncharged_and_one_that_c
         ledger = calls.load(folder)
         [unsaved] = ledger.unsaved.values()
         unsaved.pid = pid
+        # The process went on with it just now, however long ago the sound was first asked for.
+        ledger.calls[-1].time -= timedelta(days=1)
         (folder / calls.CALLS).write_text(ledger.model_dump_json(), encoding="utf-8")
 
     async def refusal(**arguments: Any) -> AudioProductionError:
@@ -849,7 +1064,7 @@ async def test_a_sound_not_seen_through_is_gone_on_with_uncharged_and_one_that_c
 
     elevenlabs.status = "processing"
     with monkeypatch.context() as patch:
-        patch.setattr(creating, "WAIT_SECONDS", 0)
+        patch.setattr(elevenlabs_provider, "WAIT_SECONDS", 0)
         slow = await refusal(**asked)
     charged = elevenlabs.used
     [started] = lib.read_sfx_activity().calls
@@ -872,7 +1087,7 @@ async def test_a_sound_not_seen_through_is_gone_on_with_uncharged_and_one_that_c
         name: (await refusal(**arguments)).reason
         for name, arguments in {
             "no prompt": {"name": "ui/new"},
-            "long prompt": {"name": "ui/new", "prompt": "x" * (creating.MAX_PROMPT_CHARACTERS + 1)},
+            "long prompt": {"name": "ui/new", "prompt": "x" * (elevenlabs_provider.MAX_PROMPT_CHARACTERS + 1)},
             "takes": {"name": "ui/new", "prompt": "New.", "takes": 0},
             "takes to replace with": {"name": "ui/coin", "takes": 2, "replace": True},
             "wav": {"name": "ui/new.wav", "prompt": "New."},
@@ -933,7 +1148,7 @@ def test_a_take_is_saved_only_from_an_elevenlabs_link_as_audio_under_a_name_that
     def gives_a_page(url: str, path: Path) -> None:
         path.write_text("<html>Sign in</html>", encoding="utf-8")
 
-    monkeypatch.setattr("audio_production.capabilities.produce_sfx.saving.download", gives_a_page)
+    monkeypatch.setattr("audio_production.capabilities.produce_sfx.providers.elevenlabs_saving.download", gives_a_page)
     with pytest.raises(AudioProductionError) as not_audio:
         lib.save_sfx(url=take, name="page.mp3")
 
@@ -1001,7 +1216,14 @@ def test_the_command_prints_what_the_agent_said_and_the_files_it_saved(
     ]
     made = runner.invoke(app, ["produce-sfx", "A heavy door slam.", *options])
     other_model = runner.invoke(app, ["produce-sfx", "A door.", "--sfx-model", "no-such-model"])
-    agent.behavior = says("Nothing to change.")
+
+    async def prints_a_file(run: FakeSfxRun) -> None:
+        printed = "first" + "x" * 1_000_000 + "last"
+        run.emit("tool_call", "Bash cat", tool_call_id="call-1", tool_name="Bash", arguments={"command": "cat"})
+        run.emit("tool_result", printed, tool_call_id="call-1", tool_name="Bash", success=True, result=printed)
+        run.finishes("Nothing to change.")
+
+    agent.behavior = prints_a_file
     lines = runner.invoke(app, ["produce-sfx", "Thanks.", "--resume-session", "false", "--json"]).output.splitlines()
 
     assert (made.exit_code, other_model.exit_code, len(agent.runs)) == (0, 2, 2)
@@ -1014,7 +1236,13 @@ def test_the_command_prints_what_the_agent_said_and_the_files_it_saved(
     assert all(flag in picked for flag in ("--loop", "--takes 1"))
     assert picked in agent.runs[0].request.prompt
     assert lib.read_sfx_activity().runs[0].request["references"] == ["door.png", "slam.wav"]
-    assert [json.loads(line)["kind"] for line in lines] == ["started", "agent", "agent", "finished"]
+    assert [json.loads(line)["kind"] for line in lines] == ["started", *["agent"] * 4, "finished"]
+    # The log keeps the start and end of what a tool gave, once.
+    called, printed = (json.loads(line)["data"] for line in lines[1:3])
+    assert (called["text"], called["data"]["arguments"]) == ("", {"command": "cat"})
+    assert (printed["text"], printed["data"]["result"][:6], printed["data"]["result"][-5:]) == ("", "firstx", "xlast")
+    assert "990,009 characters left out" in printed["data"]["result"]
+    assert len(printed["data"]["result"]) < 11_000
     assert (agent.runs[1].request.resume, json.loads(lines[-1])["data"]["message"]) == (None, "Nothing to change.")
 
 

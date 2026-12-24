@@ -1,7 +1,7 @@
 `open-tab` opens a tab in the app on some of a workspace's audio, and shows it. Use it to show the user audio, such as
 the files just made, side by side. With `--tab` it changes a tab that is open instead: its files, its name, or
 whether it is the one shown. Add a file to the open tab that has the clips it goes with, as `list-tabs` prints them, and
-open a new one when it goes with none. `create-elevenlabs-sfx` does the same for the sound it makes with its `--tab`.
+open a new one when it goes with none. `create-elevenlabs-sfx` and `create-chatgpt-sfx` do the same with `--tab`.
 
 An app open on the workspace shows the change within a second or so, and one opened later opens on it. `open-tab`
 opens no app: `app` and `mcp`'s `open_app` tool do. The app shows one workspace, which the user can switch, so the tab

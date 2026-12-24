@@ -22,7 +22,7 @@ Importing copies files and folders from anywhere on the machine into `.audio-pro
 The tool's file and folder operations keep metadata attached to the audio, unlike raw shell commands.
 
 - Moving or renaming an audio file keeps its extension, which may be omitted in the new name. A destination ending in `/` moves the file into that folder under its existing file name.
-- Copying an audio file links the copy to the same ElevenLabs call (with its own record), and copies a recording's tracks.
+- Copying an audio file links the copy to the same provider call (with its own record), and copies a recording's tracks.
 - Deleting an audio file moves it to the system trash (Recycle Bin on Windows) and removes its recording tracks unless another copy shares them.
 - Creating a folder creates missing parent folders as needed. Moving a folder moves everything inside it along with all associated metadata.
 - Deleting a folder moves the folder and its audio files to the system trash. Non-audio files are never deleted; their paths are returned and the folder remains to hold them.
@@ -37,14 +37,14 @@ Collision and validation rules:
 
 When an audio file or folder is moved or renamed through the tool, the following follow it automatically:
 
-- The ElevenLabs call that produced it, along with its chat and prompt.
+- The provider call that produced it, along with its chat and prompt.
 - Its provenance record in `.agents/sfx/records/`.
 - Per-program tracks of a recording.
 - Its entries in app tabs, reference lists, and new-sound marks.
 
 After a sound is renamed:
 
-- Making a retake runs the sound's existing ElevenLabs node and saves under the new name, updating the node label.
+- Making an ElevenLabs retake runs the sound's existing ElevenLabs node and saves under the new name, updating the node label.
 - The old name is free; a new sound created with that name gets its own node.
 - An agent continuing a session is informed of renames and deletions since its previous request. Passing an old name to a function fails with the new name in the error message (tracked in `.agents/moves.json`, up to the last 500 renames and deletes).
 - Existing chat message text keeps the name originally written.

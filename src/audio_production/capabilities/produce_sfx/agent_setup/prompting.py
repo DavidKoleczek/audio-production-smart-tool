@@ -5,26 +5,23 @@ from pathlib import Path
 from string import Template
 from textwrap import dedent
 
-from audio_production.capabilities.produce_sfx import tooling
 from audio_production.capabilities.produce_sfx.activity import RunActivity
-from audio_production.capabilities.produce_sfx.calls import COMMAND
+from audio_production.capabilities.produce_sfx.agent_setup.agent_request import (
+    prompting_skill,
+    prompting_skill_directory,
+)
+from audio_production.capabilities.produce_sfx.storage.calls import COMMANDS
 from audio_production.core.skill import skill
-from audio_production.schemas import AppTabs, RunRecord, SfxParameters
+from audio_production.schemas import AppTabs, AudioProvider, RunRecord, SfxParameters
 from audio_production.shared.runs import store
 from audio_production.shared.runs.references import audio_name, files
 
 PROMPTS = Path(__file__).parent / "prompts"
-# A new session's prompt. Its $request is the request; $chat the chat it goes on in, when it does; $references the lines under the workflow's first step of the
-# files that came with it, and $audio those under it of the audio the workspace has; $tabs those under the step that
-# picks the tab of a sound, of the tabs open; $picks the end of the step that makes the sounds, with what the person
-# picked under it; $checking the step that checks what was made; $workspace the workspace the agent runs in; $skill the
-# craft skill whose text is $guidelines; and $tool_help the help of the command that makes a sound.
 NEW = Template((PROMPTS / "new.md").read_text(encoding="utf-8"))
 # A resumed session's prompt, with the same fields as NEW has in its workflow. They are said again each turn, since
 # the person can pick other parameters and change the workspace's audio between turns.
 RESUME = Template((PROMPTS / "resume.md").read_text(encoding="utf-8"))
 
-CRAFT = "prompting-sound-effects"
 # How many of the workspace's audio files the agent is told of by name.
 AUDIO_NAMED = 100
 # How many of a chat's runs a new session in it is told of, the latest.
@@ -36,7 +33,7 @@ It goes on from a chat the user had with another agent. You do not remember it, 
 {chat}
 </chat>
 
-To change one of those sounds, pass `audio-production create-elevenlabs-sfx` its own `--name`, its `--tab`, and only what changes."""
+To change one of those sounds, use its name without the extension and its tab. Include the prompt when changing providers."""
 MORE_CHAT = "({count} earlier requests are left out. `audio-production read-sfx-activity --json` has them.)"
 USER_SAID = "User: {text}"
 AGENT_SAID = "Agent: {text}"
@@ -69,7 +66,7 @@ SHOWN = "{name} (the user is on it)"
 # How many of a tab's audio files the agent is told of by name.
 TAB_AUDIO_NAMED = 20
 MORE_TAB_AUDIO = "and {count} more"
-PICKED = " The user chose these settings for the generation, which the command uses for every sound. Pass another only where the request asks for it:"
+PICKED = " The user chose these settings for the generation, which the commands use for every sound. Pass another only where the request asks for it:"
 ONE_TAKE = " Make 1 take of each sound, unless the request asks for more."
 DURATION_PICKED = "--duration-seconds {value:g}"
 INFLUENCE_PICKED = "--prompt-influence {value:g}"
@@ -78,8 +75,7 @@ NO_LOOP_PICKED = "--no-loop"
 TAKES_PICKED = "--takes {value}"
 LISTENS = (
     "Listen to each sound you made, with a tool that lets you listen if you have one, and check it against the request. "
-    "When one misses, change its prompt and retake it once. After that, say what still misses rather than spend more "
-    "credits."
+    "If a completed sound misses the request, revise its prompt and retake it once. Report any remaining problems."
 )
 CANNOT_LISTEN = (
     "You cannot hear audio. Check each sound you made with `audio-production view-audio --name <name> --json`, which "
@@ -194,6 +190,18 @@ def checking(hears: bool) -> str:
     return LISTENS if hears else CANNOT_LISTEN
 
 
+def _guide(provider: AudioProvider) -> str:
+    directory = prompting_skill_directory(provider)
+    guidelines = GUIDELINES.format(name=directory.name, directory=directory, text=prompting_skill(provider))
+    return f"{guidelines}\n\n<tool_information>\n{skill(COMMANDS[provider])}\n</tool_information>"
+
+
+def _commands(selected: AudioProvider) -> dict[str, str]:
+    """The command of the audio provider the user selected, and the other's, as the templates name them."""
+    [other] = [command for provider, command in COMMANDS.items() if provider != selected]
+    return {"command": COMMANDS[selected], "other": other}
+
+
 def new(
     request: str,
     chat_block: str,
@@ -203,6 +211,7 @@ def new(
     picked: str,
     hears: bool,
     workspace: Path,
+    provider: AudioProvider = "elevenlabs",
 ) -> str:
     return NEW.substitute(
         request=request,
@@ -213,13 +222,20 @@ def new(
         picks=picked,
         checking=checking(hears),
         workspace=str(workspace),
-        skill=CRAFT,
-        guidelines=GUIDELINES.format(name=CRAFT, directory=tooling.CRAFT / CRAFT, text=tooling.craft_skill(CRAFT)),
-        tool_help=skill(COMMAND),
+        guide="\n\n".join(_guide(each) for each in COMMANDS),
+        **_commands(provider),
     )
 
 
-def resume(request: str, attached: str, audio_block: str, tabs_block: str, picked: str, hears: bool) -> str:
+def resume(
+    request: str,
+    attached: str,
+    audio_block: str,
+    tabs_block: str,
+    picked: str,
+    hears: bool,
+    provider: AudioProvider = "elevenlabs",
+) -> str:
     return RESUME.substitute(
         request=request,
         references=attached,
@@ -227,4 +243,5 @@ def resume(request: str, attached: str, audio_block: str, tabs_block: str, picke
         tabs=tabs_block,
         picks=picked,
         checking=checking(hears),
+        **_commands(provider),
     )

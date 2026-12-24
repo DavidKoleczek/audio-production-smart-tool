@@ -1,18 +1,23 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/field";
 import { LoadingMark } from "@/components/ui/loading-mark";
 import { Segmented } from "@/components/ui/segmented";
-import { Tooltip } from "@/components/ui/tooltip";
+import { Select } from "@/components/ui/select";
 import type { SfxCall } from "@/connection/api";
+import { loadOffered, useOffered } from "@/features/chat/agents";
+import type { SoundSettings } from "@/features/chat/chat";
 import {
   callCredits,
   callMessage,
   callName,
+  CHATGPT_SOUND,
+  durationFor,
   MAX_PROMPT_CHARACTERS,
   MAX_TAKES,
+  soundModelLabel,
   soundName,
   type CallEdit,
 } from "@/features/chat/calls";
@@ -37,19 +42,52 @@ export function SfxCallEditor({
 }: {
   call: SfxCall;
   onClose: () => void;
-  onInsert: (message: string) => void;
+  /** Write the message, whose sounds are made with `settings`. */
+  onInsert: (message: string, settings: SoundSettings) => void;
   /** Make the sound as changed. Resolves once it shows that it is being made, or cannot be. */
   onGenerate: (edit: CallEdit) => Promise<void>;
 }) {
   const field = useId();
-  const [edit, showEdit] = useState<CallEdit>(() => keptEdit(call));
+  const { sfx } = useOffered();
+  useEffect(() => {
+    void loadOffered();
+  }, []);
+  const [draft, showEdit] = useState<CallEdit>(() => keptEdit(call));
+  const eleven = draft.audio_provider === "elevenlabs";
+  const original =
+    call.audio_provider === "chatgpt"
+      ? CHATGPT_SOUND
+      : call.model && soundModelLabel(call.model);
+  const model = eleven
+    ? (draft.sfx_model ?? call.model ?? sfx?.default)
+    : "chatgpt";
+  const edit: CallEdit = {
+    ...draft,
+    sfx_model: eleven ? (sfx?.models.find((id) => id === model) ?? null) : null,
+  };
   const setEdit = (next: CallEdit) => {
     keepEdit(call, next);
     showEdit(next);
   };
   const [starting, setStarting] = useState(false);
   const credits = callCredits(call);
-  const prompt = edit.prompt.trim();
+  const { prompt, ...settings } = edit;
+  const tooLong = eleven && prompt.length > MAX_PROMPT_CHARACTERS;
+  const invalid =
+    !prompt.trim() || tooLong || (eleven && edit.sfx_model === null);
+  const chooseModel = (value: string) => {
+    const next = sfx?.models.find((id) => id === value);
+    const provider = next ? "elevenlabs" : "chatgpt";
+    setEdit({
+      ...edit,
+      audio_provider: provider,
+      sfx_model: next ?? null,
+      duration_seconds: durationFor(provider, edit.duration_seconds),
+      prompt_influence: next
+        ? (edit.prompt_influence ?? call.parameters.prompt_influence)
+        : null,
+    });
+  };
   return (
     <>
       <div className="@container min-h-0 flex-1 overflow-y-auto">
@@ -61,14 +99,17 @@ export function SfxCallEditor({
             <Textarea
               id={field}
               value={edit.prompt}
-              maxLength={MAX_PROMPT_CHARACTERS}
+              maxLength={eleven ? MAX_PROMPT_CHARACTERS : undefined}
               onChange={(event) =>
                 setEdit({ ...edit, prompt: event.target.value })
               }
               className="field-sizing-content max-h-80 min-h-32 resize-none"
             />
-            <span className="self-end mono-annotation text-ink-muted">
-              {edit.prompt.length} / {MAX_PROMPT_CHARACTERS}
+            <span
+              className={`self-end mono-annotation ${tooLong ? "text-danger" : "text-ink-muted"}`}
+            >
+              {edit.prompt.length}
+              {eleven && ` / ${MAX_PROMPT_CHARACTERS}`}
             </span>
             {call.error && (
               <p className="wrap-break-word text-danger">{call.error}</p>
@@ -76,7 +117,31 @@ export function SfxCallEditor({
           </div>
           <div className="flex flex-col gap-1.5 bg-canvas py-4 pr-5 pl-4">
             <h3 className="mb-1 text-label">Parameters</h3>
+            <ParameterRow label="Model">
+              <Select
+                label="Sound model"
+                value={model ?? ""}
+                items={[
+                  { value: "chatgpt", label: CHATGPT_SOUND },
+                  ...(sfx?.models ?? []).map((id) => ({
+                    value: id,
+                    label: soundModelLabel(id),
+                  })),
+                  ...(eleven && model && !edit.sfx_model
+                    ? [
+                        {
+                          value: model,
+                          label: soundModelLabel(model),
+                          disabled: "Unavailable",
+                        },
+                      ]
+                    : []),
+                ]}
+                onChange={chooseModel}
+              />
+            </ParameterRow>
             <SoundParameters
+              provider={edit.audio_provider}
               value={edit}
               onChange={(change) => setEdit({ ...edit, ...change })}
             />
@@ -93,8 +158,11 @@ export function SfxCallEditor({
             <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1">
               {(
                 [
-                  ["node", callName(call)],
-                  ["model", call.model],
+                  [
+                    call.audio_provider === "elevenlabs" ? "node" : "sound",
+                    callName(call),
+                  ],
+                  ["model", original],
                   ["run at", timeOfDay(call.time)],
                   ["took", call.finished && between(call.time, call.finished)],
                   ["cost", credits === null ? null : creditsLabel(credits)],
@@ -139,25 +207,23 @@ export function SfxCallEditor({
         </Button>
         <Button
           variant="secondary"
-          disabled={!prompt}
-          onClick={() => onInsert(callMessage(call, edit))}
+          disabled={invalid}
+          onClick={() => onInsert(callMessage(call, edit), settings)}
         >
           Insert into chat
         </Button>
-        <Tooltip content="Make it now, without the agent. ElevenLabs decides anything left on Auto.">
-          <Button
-            variant="primary"
-            disabled={!prompt || soundName(call) === null || starting}
-            aria-busy={starting}
-            onClick={() => {
-              setStarting(true);
-              void onGenerate(edit).finally(() => setStarting(false));
-            }}
-          >
-            {starting && <LoadingMark />}
-            Generate
-          </Button>
-        </Tooltip>
+        <Button
+          variant="primary"
+          disabled={invalid || soundName(call) === null || starting}
+          aria-busy={starting}
+          onClick={() => {
+            setStarting(true);
+            void onGenerate(edit).finally(() => setStarting(false));
+          }}
+        >
+          {starting && <LoadingMark />}
+          Generate
+        </Button>
       </DialogFooter>
     </>
   );

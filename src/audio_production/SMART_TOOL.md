@@ -1,12 +1,12 @@
 ---
 smart_tool_format: 1
 name: audio-production
-version: 0.1.0
+version: 0.2.0
 description: >-
   Audio creation and editing workspace
 use_cases:
   - >-
-    Make sound effects from a description, with an agent that uses ElevenLabs and saves them into the project
+    Make sound effects from a description, with an agent that uses ElevenLabs or ChatGPT and saves them into the project
   - >-
     Play a project's audio, such as music, voice, and sound effects, several files side by side
   - >-
@@ -30,6 +30,11 @@ requires:
       the claude agent provider. Without them, model-backed capabilities cannot run through claude.
     optional: true
     install: https://code.claude.com/docs/en/agent-sdk/quickstart
+  - name: chatgpt-sound
+    purpose: >-
+      The codex extra, Codex signed in with ChatGPT and the Sound plugin enabled, for making WAV sound effects.
+    optional: true
+    install: https://developers.openai.com/codex/plugins/
   - name: elevenlabs-sign-in
     purpose: >-
       Each agent provider signed in once to ElevenLabs's MCP server, for making audio with ElevenLabs.
@@ -52,18 +57,19 @@ It does not currently make music or speech, or edit audio.
 ## Setup
 
 Before the first sound effect on a machine, run `list-agent-providers` and `list-audio-providers`.
-Making sound effects needs one agent provider that is installed and signed in to ElevenLabs. The user runs `sign-in-audio-provider`, since it opens a browser.
+For ElevenLabs the user runs `sign-in-audio-provider` once per agent provider.
+For ChatGPT, install the codex extra, sign in to Codex with ChatGPT and enable the Sound plugin.
 
 ## Making sound effects
 
 Use `produce-sfx`. Describe the sound the user wants and any details, such as its duration, in plain words. 
-Its agent knows how to prompt ElevenLabs, makes the sounds, and checks them, so do not write the ElevenLabs prompt yourself.
+The agent writes the prompts, makes the sounds and checks them. Use `--audio-provider chatgpt` for Sound or `--audio-provider elevenlabs` for ElevenLabs.
 Pass each file the user gives for it, such as an image, a script, or a clip, with `--reference`.
 One request can ask for several sounds. To change a sound, run `produce-sfx` again and say what to change: its agent remembers the conversation.
 
-Do not use `create-elevenlabs-sfx` in its place as it is used internally by `produce-sfx`. You can use it if the user gives the exact prompt or asks for no agent.
+When the user gives the exact prompt or asks for no agent, use `create-chatgpt-sfx` for WAV or `create-elevenlabs-sfx` for MP3.
 
-Every take is charged to the user's ElevenLabs account. When a run fails, read why before running it again.
+ElevenLabs charges for each take. Do not resubmit a failed, blocked or unconfirmed Sound generation.
 
 ## Recording
 

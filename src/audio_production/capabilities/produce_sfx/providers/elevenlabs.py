@@ -3,9 +3,7 @@ server through the agent provider's sign-in, from the sound's node on the worksp
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Callable
 from datetime import UTC, datetime
-import os
 from pathlib import Path
 import time
 from typing import Any
@@ -13,13 +11,12 @@ import uuid
 
 from pydantic import Field
 
-from audio_production.capabilities.produce_sfx import calls, canvas, flows, saving
-from audio_production.capabilities.produce_sfx.canvas import Sound
-from audio_production.capabilities.produce_sfx.naming import SUFFIX, sound_name, takes_of
-from audio_production.capabilities.produce_sfx.store import Located, located
+from audio_production.capabilities.produce_sfx.providers import elevenlabs_flows, elevenlabs_saving, generation
+from audio_production.capabilities.produce_sfx.providers.elevenlabs_flows import Sound
+from audio_production.capabilities.produce_sfx.storage import calls, records
+from audio_production.capabilities.produce_sfx.storage.files import SUFFIX, Located, located, sound_name, takes_of
 from audio_production.intelligence.interface import McpCall, mcp_connection, resolve_agent_provider
 from audio_production.schemas import (
-    AUDIO_SUFFIXES,
     SFX_MODELS,
     AgentProvider,
     AudioProductionError,
@@ -36,30 +33,23 @@ from audio_production.shared.audio.moves import name_now
 from audio_production.shared.audio.store import found, make_data_directory
 from audio_production.shared.elevenlabs import ELEVENLABS
 from audio_production.shared.files import held
-from audio_production.shared.runs import store
 from audio_production.shared.runs.requests import invalid, validated
 
-# Names the run an agent works for to the commands it runs, so a call is kept as that run's.
-RUN_VARIABLE = "AUDIO_PRODUCTION_SFX_RUN"
 MAX_PROMPT_CHARACTERS = 450
 # Held from reading the flow until the node runs, so sounds made at once share a flow and never a place on it. Each
 # holds it a second or so.
 CANVAS = "canvas"
 CANVAS_SECONDS = 60
-# Held from picking a take's name until its file is there, so takes saved at once never get the same number.
-SAVING = "saving"
-SAVING_SECONDS = 60
 # How long the takes are waited for, which is less than an agent's shell waits for a command. They take a few seconds.
 WAIT_SECONDS = 90
 # How long to leave between asking how the takes are doing when ElevenLabs does not say.
 POLL_SECONDS = 4
-# Told of a sound as it is asked for: its name, its prompt, how many takes, and the files it was saved as before.
-Begun = Callable[[str, str | None, int, list[str]], None]
 
 
 class CreateSfxRequest(SfxParameters):
     """Everything `create_elevenlabs_sfx` was asked, but for who carries it out."""
 
+    duration_seconds: float | None = Field(default=None, ge=0.5, le=30)
     name: str
     prompt: str | None = Field(default=None, max_length=MAX_PROMPT_CHARACTERS)
     sfx_model: SfxModel | None = None
@@ -82,11 +72,16 @@ async def create_elevenlabs_sfx(
     defaults: bool = False,
     workspace: Path | None = None,
     agent_provider: AgentProvider | None = None,
-    begun: Begun | None = None,
+    begun: generation.Begun | None = None,
 ) -> SfxCreated:
     """Make the sound `name` on its node of the workspace's flow, and save its takes into the workspace's audio."""
-    # Read before anything is awaited, as the environment is the whole process's.
-    run_id = os.environ.get(RUN_VARIABLE)
+    place = located(workspace)
+    run = generation.parent_run(place.folder)
+    # What the person picked for the run's sounds goes for each one the agent does not say otherwise for.
+    picked = run.request if run is not None else {}
+    if duration_seconds is None:
+        # Checked with the request, since it can be one that only ChatGPT takes.
+        duration_seconds = picked.get("duration_seconds")
     request = validated(
         CreateSfxRequest,
         name=name,
@@ -102,14 +97,12 @@ async def create_elevenlabs_sfx(
     )
     if request.replace and request.takes is not None and request.takes > 1:
         raise invalid("replace (--replace) saves over one file, so it goes with 1 take.")
-    place = located(workspace)
-    request.name = _label(request.name, place)
-    run = next((each for each in store.load_runs(place.folder) if each.id == run_id), None)
+    request.name = generation.label_of(request.name, place, SUFFIX)
     provider = resolve_agent_provider(agent_provider or (run.agent_provider if run is not None else None))
-    # What the person picked for the run's sounds goes for each one the agent does not say otherwise for.
-    picked = run.request if run is not None else {}
     count = request.takes or (None if request.replace else picked.get("takes")) or 1
-    call = _unfinished(place.folder, request, run) or _new_call(request, run)
+    call = generation.unfinished(
+        place.folder, request.model_dump(mode="json"), run, "elevenlabs", WAIT_SECONDS
+    ) or _new_call(request, run)
     make_data_directory(place.data)
     # Kept before ElevenLabs is reached, which can take a while, so whoever follows the workspace sees it from the start.
     call = calls.begun(place.folder, call, request.model_dump(mode="json"), name)
@@ -131,16 +124,6 @@ async def create_elevenlabs_sfx(
         raise
     finally:
         calls.left(place.folder, call.id)
-
-
-def _label(name: str, place: Located) -> str:
-    """The sound's name on the flow: the path it is saved at, without its extension. Checked before anything is
-    charged."""
-    path = name.strip().replace("\\", "/")
-    # A name that ends as another kind of audio does is refused, not made a stranger one.
-    if not path.lower().endswith(AUDIO_SUFFIXES):
-        path += SUFFIX
-    return saving.audio_name(path, SUFFIX, place.root, place.data, replace=True)[: -len(SUFFIX)]
 
 
 def _before(place: Located, name: str) -> tuple[str, str | None, list[str]]:
@@ -169,61 +152,29 @@ def _new_call(request: CreateSfxRequest, run: RunRecord | None) -> SfxCall:
     )
 
 
-def _unfinished(folder: Path, request: CreateSfxRequest, run: RunRecord | None) -> SfxCall | None:
-    """The call an earlier try at this same request began and did not see through: one whose takes are paid for, or
-    one of the same run that has none yet. One this process is at work on is left to it, and the request makes another
-    sound."""
-    ledger = calls.load(folder)
-    asked = request.model_dump(mode="json")
-    run_id = run.id if run is not None else None
-    call = next(
-        (
-            call
-            for call in ledger.calls
-            if call.id in ledger.unsaved
-            and ledger.unsaved[call.id].request == asked
-            and ledger.unsaved[call.id].pid != os.getpid()
-            and (call.takes or call.run_id == run_id)
-        ),
-        None,
-    )
-    if call is None:
-        return None
-    pid = ledger.unsaved[call.id].pid
-    age = (datetime.now(UTC) - call.time).total_seconds()
-    # A process waits only so long, so an older call's process id is another process's by now.
-    if pid is not None and age < WAIT_SECONDS and store.alive(pid):
-        raise AudioProductionError(
-            f"Another process is making {request.name} with this same request. Wait for it: its takes are saved into "
-            "the workspace's audio.",
-            "already-running",
-        )
-    return call
-
-
 async def _started(
     elevenlabs: McpCall, place: Located, request: CreateSfxRequest, picked: dict[str, Any], takes: int, call: SfxCall
 ) -> tuple[SfxCall, float]:
     """Run the sound's node, new or changed to what the request asks, and return the call with what it asked for and
     its takes, and how long to wait before asking about it."""
     credits = calls.counted(place.folder, await elevenlabs("account_get_usage", {}))
-    on = await canvas.opened(elevenlabs, place, request.new_flow)
+    on = await elevenlabs_flows.opened(elevenlabs, place, request.new_flow)
     names = _names(on.labels, place.folder)
     node_id = _node(names, request.name, place.folder)
     if node_id is None:
         label = request.name
         sound = _sound(request, picked, None, place)
-        node_id, parameters = await canvas.add(elevenlabs, place.folder, on, label, sound)
+        node_id, parameters = await elevenlabs_flows.add_node(elevenlabs, place.folder, on, label, sound)
         sound = sound._replace(parameters=parameters)
     else:
         label = _goes_by(names[node_id], request.name)
-        now = await canvas.sound_of(elevenlabs, on, node_id)
+        now = await elevenlabs_flows.sound_of(elevenlabs, on, node_id)
         sound = _sound(request, picked, now, place)
         if sound != now or label != on.labels[node_id]:
-            await canvas.change(elevenlabs, on, node_id, label, sound)
+            await elevenlabs_flows.change_node(elevenlabs, on, node_id, label, sound)
             if request.defaults:
                 # With ElevenLabs's own for each parameter left out, as the sound is made with.
-                sound = await canvas.sound_of(elevenlabs, on, node_id)
+                sound = await elevenlabs_flows.sound_of(elevenlabs, on, node_id)
     running: dict[str, Any] = {"flow_id": on.flow.id, "node_ids": [node_id], "generations_count": takes}
     estimated = await elevenlabs("creative_run_flow_nodes", {**running, "estimate_only": True})
     _require_credits(credits, estimated, sound)
@@ -236,7 +187,7 @@ async def _started(
         "time": asked,
         "flow_id": on.flow.id,
         "node_id": node_id,
-        "node_url": flows.node_url(on.flow.id, node_id),
+        "node_url": elevenlabs_flows.node_url(on.flow.id, node_id),
         "label": label,
         "prompt": sound.prompt,
         "model": sound.model,
@@ -268,7 +219,7 @@ def _node(names: dict[str, str], name: str, folder: Path) -> str | None:
     named = [node_id for node_id, each in names.items() if each.casefold() == name.casefold()]
     if named:
         return named[-1]
-    record = saving.record(folder, f"{name}{SUFFIX}")
+    record = records.record_named(folder, f"{name}{SUFFIX}")
     return record.node_id if record is not None and record.node_id in names else None
 
 
@@ -368,31 +319,18 @@ async def _saved(place: Located, request: CreateSfxRequest, call: SfxCall) -> Sf
         raise AudioProductionError(
             f"ElevenLabs could not make {call.label}. Its node says why: {call.node_url}", "generation-failed"
         )
-    records: list[SfxRecord] = []
+    saved: list[SfxRecord] = []
     for take in call.takes:
-        if take.status != "completed" or take.files:
+        if take.status != "completed" or take.files or take.deleted:
             continue
-        async with held(place.folder / SAVING, SAVING_SECONDS):
-            records.append(
+        async with held(place.folder / generation.SAVING, generation.SAVING_SECONDS):
+            saved.append(
                 await asyncio.to_thread(
-                    saving.save_sfx,
-                    name=_file_name(place, request, call),
+                    elevenlabs_saving.save_sfx,
+                    name=generation.file_name(place, request.name, request.replace, call, SUFFIX),
                     take=take.generation_id,
                     replace=request.replace,
                     workspace=place.workspace,
                 )
             )
-    return SfxCreated(
-        call=calls.settled(place.folder, call.id), saved=records, credits=calls.load(place.folder).credits
-    )
-
-
-def _file_name(place: Located, request: CreateSfxRequest, call: SfxCall) -> str:
-    """The name the sound's next take is saved under: the sound's own for its only take, else that and the number
-    after the last one there is."""
-    label = request.name if request.replace else call.label or request.name
-    matches = [takes_of(label).fullmatch(name) for name in found(place.root, place.data).names]
-    numbers = [int(match[1] or 1) for match in matches if match is not None]
-    if request.replace or (not numbers and len(call.takes) == 1):
-        return f"{label}{SUFFIX}"
-    return f"{label}-{max(numbers, default=0) + 1}{SUFFIX}"
+    return SfxCreated(call=calls.settled(place.folder, call.id), saved=saved, credits=calls.load(place.folder).credits)

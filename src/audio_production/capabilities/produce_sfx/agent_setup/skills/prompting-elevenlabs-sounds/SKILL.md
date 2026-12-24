@@ -1,5 +1,5 @@
 ---
-name: prompting-sound-effects
+name: prompting-elevenlabs-sounds
 description: >-
   Make sound effects with ElevenLabs through the audio-production CLI: how to word a prompt, duration, loops, takes,
   retakes, credits, and names. Load before making or changing a sound effect.

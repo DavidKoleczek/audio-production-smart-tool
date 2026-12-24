@@ -31,7 +31,7 @@ function CallTime({ call }: { call: SfxCall }) {
   }
   return (
     call.finished && (
-      <span title="How long ElevenLabs took">
+      <span title="How long generation took">
         {between(call.time, call.finished)}
       </span>
     )
@@ -194,7 +194,7 @@ export function SfxCallCard({
       {onOpen && (
         <button
           type="button"
-          aria-label={`Open the ElevenLabs call for ${name}`}
+          aria-label={`Open the ${call.audio_provider === "chatgpt" ? "ChatGPT" : "ElevenLabs"} call for ${name}`}
           onClick={onOpen}
           className="absolute inset-0 rounded-md -outline-offset-2 focus-visible:focus-ring"
         />

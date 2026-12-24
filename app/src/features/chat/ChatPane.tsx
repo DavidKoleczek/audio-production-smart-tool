@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
 import { Notice } from "@/components/ui/notice";
+import { Tooltip } from "@/components/ui/tooltip";
 import { useActivity } from "@/features/chat/activity";
 import { AgentPicker } from "@/features/chat/AgentPicker";
 import {
   agentOf,
   checkProviders,
   elevenLabsSignIn,
+  soundSignIn,
   loadOffered,
   modelLabel,
   providerLabel,
@@ -18,6 +22,7 @@ import {
   attachFiles,
   dismissChatError,
   NEW_CHAT,
+  newChat,
   pickAgent,
   removeReference,
   sendMessage,
@@ -25,6 +30,7 @@ import {
   stopRun,
   useChat,
   useShownThread,
+  updateSoundSettings,
   writeMessage,
   wroteMessage,
 } from "@/features/chat/chat";
@@ -81,6 +87,7 @@ export function ChatPane({
   const key = thread?.key ?? NEW_CHAT;
   const draft = chat.drafts[key] ?? "";
   const references = chat.references[key] ?? [];
+  const picks = { ...state.sfx, ...chat.inserted[key] };
   const live = thread?.live ?? null;
   const pending =
     chat.pending !== null &&
@@ -104,9 +111,12 @@ export function ChatPane({
     !live &&
     !!thread?.session &&
     thread.session.provider !== agent.entry.agent_provider;
-  const signIn = agent
-    ? elevenLabsSignIn(standing.audio, agent.entry.agent_provider)
-    : null;
+  const sound =
+    picks.audio_provider === "chatgpt" ? soundSignIn(standing.audio) : null;
+  const signIn =
+    agent && picks.audio_provider === "elevenlabs"
+      ? elevenLabsSignIn(standing.audio, agent.entry.agent_provider)
+      : null;
   const blocked =
     offered.models === null
       ? (offered.error ?? "Reading the models.")
@@ -129,7 +139,7 @@ export function ChatPane({
 
   const send = () => {
     if (agent) {
-      void sendMessage(key, thread, agent, state.sfx, offered.sfx);
+      void sendMessage(key, thread, agent, picks, offered.sfx);
     }
   };
 
@@ -139,6 +149,9 @@ export function ChatPane({
       {chat.error && <Notice onDismiss={dismissChatError}>{chat.error}</Notice>}
       {agent === null && blocked && offered.models !== null && (
         <Notice>{blocked}</Notice>
+      )}
+      {sound && !sound.signed_in && !live && (
+        <Notice title="ChatGPT Sound is unavailable.">{sound.problem}</Notice>
       )}
       {signIn && !signIn.signed_in && !live && (
         <SignIn signIn={signIn} then="send again" />
@@ -170,9 +183,17 @@ export function ChatPane({
       }}
       className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-panel"
     >
-      <header className="flex h-9 shrink-0 items-center border-b border-line px-3">
+      <header className="flex h-9 shrink-0 items-center gap-2 border-b border-line pr-1.5 pl-3">
         {thread ? (
-          <ThreadTitle key={thread.key} thread={thread} />
+          <>
+            <ThreadTitle key={thread.key} thread={thread} />
+            <Tooltip content="Make a sound in a new chat">
+              <Button variant="secondary" size="sm" onClick={newChat}>
+                <Icon name="add" />
+                New chat
+              </Button>
+            </Tooltip>
+          </>
         ) : (
           <h2 className="min-w-0 flex-1 truncate text-label">New chat</h2>
         )}
@@ -193,7 +214,8 @@ export function ChatPane({
             field={field}
             agent={agent}
             models={offered.models}
-            picks={state.sfx}
+            picks={picks}
+            onPick={(change) => updateSoundSettings(key, change)}
             sfx={offered.sfx}
             newFlow={chat.newFlow}
             flow={activity.flow}
@@ -238,7 +260,7 @@ export function ChatPane({
             onAttach={() => setAttaching(true)}
             onFiles={(files) => void attachFiles(key, files)}
             onRemoveReference={(id) => removeReference(key, id)}
-            // The person is about to send, so by then it is known whether their agent can reach ElevenLabs.
+            // The person is about to send, so by then it is known whether their agent can make sounds.
             onFocus={() => void checkProviders()}
             onSend={send}
             sending={sending}
@@ -253,7 +275,8 @@ export function ChatPane({
               returnFocus={field}
             />
             <SoundPicks
-              picks={state.sfx}
+              picks={picks}
+              onPick={(change) => updateSoundSettings(key, change)}
               sfx={offered.sfx}
               newFlow={chat.newFlow}
               flow={activity.flow}
@@ -271,8 +294,8 @@ export function ChatPane({
       <SfxCallDialog
         call={shownCall}
         onClose={() => setOpenCall(null)}
-        onInsert={(message) => {
-          writeMessage(thread, message);
+        onInsert={(message, settings) => {
+          writeMessage(thread, message, settings);
           setOpenCall(null);
         }}
         onGenerate={(call, edit) => {

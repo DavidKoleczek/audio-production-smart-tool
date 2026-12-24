@@ -41,6 +41,7 @@ from audio_production.schemas import (
     AppWorkspaces,
     AudioImports,
     AudioProductionError,
+    AudioProvider,
     AudioProviders,
     AudioRelinking,
     AudioView,
@@ -343,6 +344,7 @@ class SentReference(BaseModel):
 
 
 class ProduceSfxArguments(SfxParameters):
+    audio_provider: AudioProvider | None = None
     prompt: str = Field(description="What the person wants, for the agent")
     references: list[SentReference] = Field(default_factory=list, description="Files for the agent to work from")
     sfx_model: SfxModel | None = Field(default=None, description="The audio provider's model each sound is made with")
@@ -367,11 +369,23 @@ class StartedRun(BaseModel):
     run_id: str = Field(description="As `read_sfx_activity` then has it")
 
 
+class CreateChatGPTArguments(BaseModel):
+    """A parameter that is None gets its default, whatever the sound had."""
+
+    name: str
+    prompt: str
+    duration_seconds: float | None = Field(default=None, ge=0.1, le=180, multiple_of=0.1)
+    loop: bool | None = None
+    takes: int | None = Field(default=None, ge=1, le=4)
+    tab: str | None = None
+
+
 class CreateSfxArguments(SfxParameters):
     """A parameter that is None gets ElevenLabs's default, whatever the sound had."""
 
     name: str = Field(description="The sound to make again, by its name or a file's it was saved as; or a new one's")
     prompt: str = Field(description="What ElevenLabs makes the sound from")
+    sfx_model: SfxModel | None = Field(default=None, description="The ElevenLabs model to use for the take")
     takes: int | None = Field(default=None, ge=1, le=4, description="How many takes to make")
     tab: str | None = Field(default=None, description="The name of the tab to show the sound in")
     agent_provider: AgentProvider | None = Field(
@@ -631,6 +645,12 @@ async def _produce_sfx(showing: Showing, shown: Shown, arguments: ProduceSfxArgu
             detach=True,
         )
     return StartedRun(run_id=run.run_id)
+
+
+def _create_chatgpt_sfx(showing: Showing, shown: Shown, arguments: CreateChatGPTArguments) -> SfxCreated:
+    return asyncio.run(
+        showing.chat.create_chatgpt_sfx(**arguments.model_dump(), defaults=True, workspace=shown.workspace)
+    )
 
 
 def _create_elevenlabs_sfx(showing: Showing, shown: Shown, arguments: CreateSfxArguments) -> SfxCreated:
@@ -991,6 +1011,13 @@ VIEW_TOOLS = (
         handler=_produce_sfx,
     ),
     _in_workspace(
+        name="create_chatgpt_sfx",
+        description="Make a WAV sound effect with the ChatGPT Sound plugin, with no agent.",
+        arguments=CreateChatGPTArguments,
+        result=SfxCreated,
+        handler=_create_chatgpt_sfx,
+    ),
+    _in_workspace(
         name="create_elevenlabs_sfx",
         description="Make a sound in ElevenLabs from exactly this prompt and these parameters, with no agent, and "
         "return what was made once it is saved. The tab named has a place for it in `making` of `read_app_state` until "
@@ -1025,7 +1052,7 @@ VIEW_TOOLS = (
     _in_workspace(
         name="read_sfx_activity",
         description="What the agents that make the sound effects of the app's workspace did: every run, the events, "
-        "or only those after a cursor, every ElevenLabs call with its takes, the names chats were given, the flow, and "
+        "or only those after a cursor, every provider call with its takes, the names chats were given, the flow, and "
         "the account's credits.",
         arguments=ReadSfxActivityArguments,
         result=SfxActivity,

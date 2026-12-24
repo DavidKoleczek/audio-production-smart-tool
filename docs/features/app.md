@@ -26,7 +26,8 @@ The Audio Production app provides a workspace file explorer, multi-file waveform
 ## Chat and references
 
 - Each chat thread shows the runs sharing a `chat` ID. Multiple chats can run agents simultaneously.
-- Requests from the chat run detached so agents keep working even if the browser tab or app closes. Direct generation calls (`create_elevenlabs_sfx`) also finish saving if the page closes.
+- Sound settings select ElevenLabs or ChatGPT independently of the agent. In an expanded prompt or call dialog, Model starts with the original sound model. Generate and Insert into chat use the selected model and parameters. The inserted settings apply to that message only.
+- Requests from the chat run detached so agents keep working even if the browser tab or app closes. Direct generation calls (`create_elevenlabs_sfx` and `create_chatgpt_sfx`) also finish saving if the page closes.
 - Switching agent provider mid-chat preserves the chat thread and starts a new session with history on the next message.
 - Files can be attached to chat messages and steering messages from:
   - Workspace audio files.

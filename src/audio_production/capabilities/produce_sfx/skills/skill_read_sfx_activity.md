@@ -41,11 +41,7 @@ With `--json`:
   Several are `running` when several agents work at once.
 - `events`: the events `produce-sfx --json` prints as a run goes, for every run, or those after `--after`. Each has
   its `run_id`.
-- `calls`: every ElevenLabs call `create-elevenlabs-sfx` made, each one run of one node of the flow. It has the
-  `prompt`, the `parameters`, the `model`, the sound's name as `label`, the `node_url`, the `run_id` and `tool_call_id` it came
-  from when an agent made it, `resumed_by`, the later tool calls that went on with it, its `status`, when ElevenLabs was
-  asked, as `time`, and was `finished`, and its `takes`, of which it has none until ElevenLabs starts them. A take has
-  its `status`, its `credits`, its `duration_seconds`, the `files` saved from it, and whether they were all `deleted`.
+- `calls`: each provider call with its `audio_provider`, prompt, parameters, status, times, run and tool call IDs, and takes. Each take lists its status, duration and saved files. ElevenLabs calls also include flow, node and credit information.
 - `chat_names`: the name of each chat that was given one, by the ID of its first run.
 - `flow`: the flow new sounds go on, with its `url` in ElevenLabs.
 - `credits`: the account's credits `used` and `limit`, as they were before the last sound, and when.

@@ -111,13 +111,20 @@ def test_each_agent_provider_says_whether_it_is_installed_and_how_it_is_signed_i
 def test_each_audio_provider_says_which_agent_providers_are_signed_in_to_it_and_how_to_sign_in(
     signed_in: dict[AgentProvider, tuple[str | None, bool]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    async def available() -> None:
+        pass
+
+    monkeypatch.setattr(audio_providers.sound, "check", available)
     signed_in["claude"] = (None, True)
     listed = runner.invoke(app, ["list-audio-providers"])
     installed(monkeypatch, "codex")
-    [elevenlabs] = lib.list_audio_providers().audio_providers
+    elevenlabs, chatgpt = lib.list_audio_providers().audio_providers
     as_json = AudioProviders.model_validate_json(runner.invoke(app, ["list-audio-providers", "--json"]).stdout)
 
-    first, *under = listed.stdout.splitlines()
+    first, *under, connector, ready = listed.stdout.splitlines()
+    assert connector == "- chatgpt: MCP server connector_openai_audiogen"
+    assert ready == "  - codex: signed in"
+    assert lib.sign_in_audio_provider(audio_provider="chatgpt") == "codex"
     assert first == f"- elevenlabs: MCP server {ELEVENLABS.url}"
     assert set(under) == {f"  - codex: not signed in. Sign in with `{SIGN_IN} codex`", "  - claude: signed in"}
     assert (elevenlabs.audio_provider, elevenlabs.mcp_server) == ("elevenlabs", ELEVENLABS.url)
@@ -129,7 +136,7 @@ def test_each_audio_provider_says_which_agent_providers_are_signed_in_to_it_and_
     assert claude.sign_in == f"{SIGN_IN} claude"
     assert (claude.signed_in, claude.problem is not None) == (False, True)
     assert "[claude]" in str(claude.problem)
-    assert as_json.audio_providers == [elevenlabs]
+    assert as_json.audio_providers == [elevenlabs, chatgpt]
     assert "\n  - claude: not asked. The claude agent provider is not" in as_json.describe()
 
 

@@ -23,12 +23,11 @@ from audio_production.capabilities.manage_audio import manage_audio
 from audio_production.capabilities.manage_audio import relink as audio_relink
 from audio_production.capabilities.produce_sfx import activity as sfx_activity
 from audio_production.capabilities.produce_sfx import chats as sfx_chats
-from audio_production.capabilities.produce_sfx import creating as sfx_creating
-from audio_production.capabilities.produce_sfx import links as sfx_links
 from audio_production.capabilities.produce_sfx import produce as sfx_produce
-from audio_production.capabilities.produce_sfx import saving as sfx_saving
-from audio_production.capabilities.produce_sfx import steering as sfx_steering
-from audio_production.capabilities.produce_sfx import used as sfx_used
+from audio_production.capabilities.produce_sfx.providers import chatgpt as sfx_chatgpt
+from audio_production.capabilities.produce_sfx.providers import elevenlabs as sfx_elevenlabs
+from audio_production.capabilities.produce_sfx.providers import elevenlabs_saving as sfx_elevenlabs_saving
+from audio_production.capabilities.produce_sfx.storage import records as sfx_records
 from audio_production.capabilities.record_audio import capturing
 from audio_production.capabilities.record_audio import record_audio as record_audio_module
 from audio_production.capabilities.record_audio import save_track as save_track_module
@@ -130,7 +129,7 @@ def copy_audio(name: str, new_name: str, workspace: Path | None = None, numbered
     tracks. Returns the path that was copied and the copy's as `new_name`.
     """
     copied = audio_files.copy_audio(name, new_name, workspace, numbered)
-    sfx_links.follow_copy(copied.name, copied.new_name, workspace)
+    sfx_records.follow_copy(copied.name, copied.new_name, workspace)
     return copied
 
 
@@ -193,7 +192,7 @@ def import_audio(paths: list[Path], folder: str | None = None, workspace: Path |
     for name in imports.audio:
         # A sound that had the name and is gone has nothing to do with the file that has it now.
         if name not in before:
-            sfx_links.unlink(name, workspace)
+            sfx_records.unlink(name, workspace)
     return imports
 
 
@@ -214,7 +213,7 @@ def relink_audio(likely: list[str] | None = None, workspace: Path | None = None)
     if not data.is_dir():
         return AudioRelinking()
     with audio_files.changing(workspace):
-        relinking = sfx_links.relink(likely, workspace)
+        relinking = sfx_records.relink(likely, workspace)
         relinking.relinked += audio_relink.moved_recordings(workspace)
         for moved in relinking.relinked:
             _follow_move(moved, workspace)
@@ -228,7 +227,7 @@ def _follow_move(moved: AudioMove, workspace: Path | None) -> None:
     _, data = directories(workspace)
     audio_moves.note(data, moved.name, moved.new_name)
     audio_tracks.follow_move(data, moved.name, moved.new_name)
-    sfx_links.follow_move(moved.name, moved.new_name, workspace)
+    sfx_records.follow_move(moved.name, moved.new_name, workspace)
     app_tabs.follow_move(moved.name, moved.new_name, workspace)
     app_references.follow_move(moved.name, moved.new_name, workspace)
 
@@ -237,7 +236,7 @@ def _follow_delete(name: str, workspace: Path | None) -> None:
     """Let go of everything kept by the name of an audio file or a folder that was deleted."""
     _, data = directories(workspace)
     audio_moves.note(data, name, None)
-    sfx_links.unlink(name, workspace)
+    sfx_records.unlink(name, workspace)
     app_tabs.follow_delete(name, workspace)
 
 
@@ -354,11 +353,12 @@ def app_server(workspace: Path | None = None) -> AppServer:
         app_showing.Chat(
             produce_sfx,
             create_elevenlabs_sfx,
+            create_chatgpt_sfx,
             steer_sfx,
             cancel_sfx,
             rename_chat,
             read_sfx_activity,
-            sfx_used.used_references,
+            sfx_activity.used_references,
             list_intelligence_models,
             list_agent_providers,
             list_audio_providers,
@@ -450,10 +450,8 @@ def list_audio_providers() -> AudioProviders:
     """Each service the tool's agents make audio with, in `AUDIO_PROVIDERS` order, and whether each agent provider is
     signed in to it.
 
-    An agent reaches an audio provider only through its MCP server, and each agent provider signs in to that once,
-    with `sign_in_audio_provider`, which a person runs since it opens a browser. The sign-in holds in every workspace.
-    Each installed agent provider's runtime is started and connects to the server to ask, so the answer is
-    the one a run gets. That takes a few seconds. `AudioProviders.describe` gives it as text.
+    ElevenLabs has a connection for each agent provider. ChatGPT Sound uses the Codex connection for both.
+    Each runtime connects to check availability. `AudioProviders.describe` gives it as text.
     """
     return audio_providers.list_audio_providers()
 
@@ -468,7 +466,7 @@ def sign_in_audio_provider(
 
     Args:
         agent_provider: The agent provider to sign in, the first installed one in `AGENT_PROVIDERS` order when None.
-        audio_provider: The service to sign in to.
+        audio_provider: `elevenlabs`. For Sound use `codex login` and enable the plugin.
 
     Returns:
         The agent provider that was signed in.
@@ -499,25 +497,27 @@ async def produce_sfx(
     origin: str | None = None,
     detach: bool = False,
     intelligence: Intelligence | None = None,
+    audio_provider: AudioProvider | None = None,
 ) -> Run:
-    """Make sound effects with an agent and ElevenLabs. Model-backed.
+    """Make sound effects with an agent and the selected audio provider. Model-backed.
 
-    The agent has a shell in the workspace, this tool's own commands, and a skill for the craft. It writes each
-    sound's prompt, and makes the sound with `create_elevenlabs_sfx`, which saves it into the workspace's audio and
+    The agent has a shell in the workspace, this tool's own commands, and a skill for each audio provider. It writes each
+    sound's prompt, and makes the sound with the provider command, which saves it into the workspace's audio and
     shows it in a tab of the app. The agent is told of the tabs open, and picks the one with the clips the sound goes
     with, or names a new one. A model that hears listens to what it made. Any number of agents work in a workspace at
-    once, each in a chat of its own, and a chat takes one request at a time. Needs the codex or claude extra, and that
-    agent provider signed in to ElevenLabs: see `list_audio_providers`.
+    once, each in a chat of its own, and a chat takes one request at a time. For setup see `list_audio_providers`.
 
     Args:
-        prompt: What the person wants, for the agent; not what ElevenLabs receives.
+        prompt: What the person wants, for the agent.
+        audio_provider: Where the sounds are made, `elevenlabs` or `chatgpt`. Defaults to the previous request's provider in the same chat, else ElevenLabs. The agent also uses the
+            other one when the request asks for it.
         workspace: The top-level directory of the user's project, where the agent runs and whose `.audio-production`
             holds the audio; the working directory when None.
         references: Files of any kind for the agent to work from, such as an image, a script, or a clip. The agent
             decides how to use each. The workspace's own audio is given by its name, and any other file is copied into
             the run's folder.
         sfx_model: The ElevenLabs model each sound is made with, one of `SFX_MODELS`; the first of them when None.
-        duration_seconds: How long each sound is, from 0.5 to 30; the agent's choice when None.
+        duration_seconds: How long each sound is, 0.5 to 30 seconds for ElevenLabs or 0.1 to 180 for ChatGPT; the agent's choice when None.
         loop: Whether each sound loops seamlessly; the agent's choice when None.
         prompt_influence: How closely each sound follows its prompt, from 0 to 1; the agent's choice when None.
         takes: How many takes of each sound to make, from 1 to 4; 1, unless the prompt asks for more, when None.
@@ -543,6 +543,7 @@ async def produce_sfx(
     return await sfx_produce.produce_sfx(
         prompt=prompt,
         tabs=app_tabs.list_tabs(workspace),
+        audio_provider=audio_provider,
         workspace=workspace,
         references=references,
         sfx_model=sfx_model,
@@ -561,6 +562,49 @@ async def produce_sfx(
         detach=detach,
         intelligence=intelligence,
     )
+
+
+async def create_chatgpt_sfx(
+    name: str,
+    prompt: str | None = None,
+    duration_seconds: float | None = None,
+    loop: bool | None = None,
+    takes: int | None = None,
+    tab: str | None = None,
+    replace: bool = False,
+    defaults: bool = False,
+    workspace: Path | None = None,
+) -> SfxCreated:
+    """Make a WAV sound effect through the ChatGPT Sound plugin with no agent turn.
+
+    Args:
+        name: The workspace audio path, with or without .wav. An existing sound names a retake.
+        prompt: What to generate. A retake keeps its prompt when omitted.
+        duration_seconds: From 0.1 to 180 in tenths. Defaults to 5 for a new sound.
+        loop: Ask for a seamless loop in the prompt.
+        takes: From 1 to 4, each a separate Sound request.
+        tab: Show the sound in this tab as it is made.
+        replace: Overwrite the named file with a single take.
+        defaults: Give a retake 5 seconds and no loop when those are None, in place of its own.
+        workspace: The project directory, or the working directory when omitted.
+
+    Returns:
+        The call, each saved take's record and the tab when one was requested.
+    """
+    with app_tabs.making(tab, workspace) as shown:
+        created = await sfx_chatgpt.create_chatgpt_sfx(
+            name=name,
+            prompt=prompt,
+            duration_seconds=duration_seconds,
+            loop=loop,
+            takes=takes,
+            replace=replace,
+            defaults=defaults,
+            workspace=workspace,
+            tab_started=shown.begun,
+        )
+        created.tab = shown.made([record.name for record in created.saved])
+    return created
 
 
 async def create_elevenlabs_sfx(
@@ -611,7 +655,7 @@ async def create_elevenlabs_sfx(
         tab.
     """
     with app_tabs.making(tab, workspace) as shown:
-        created = await sfx_creating.create_elevenlabs_sfx(
+        created = await sfx_elevenlabs.create_elevenlabs_sfx(
             name=name,
             prompt=prompt,
             duration_seconds=duration_seconds,
@@ -644,7 +688,7 @@ def steer_sfx(
     there. `references` are files for the agent to work from, as `produce_sfx` takes them. Raises when the run is not
     going.
     """
-    sfx_steering.steer_sfx(message, workspace, origin, run_id, references)
+    sfx_chats.steer_sfx(message, workspace, origin, run_id, references)
 
 
 def cancel_sfx(workspace: Path | None = None, run_id: str | None = None) -> None:
@@ -653,7 +697,7 @@ def cancel_sfx(workspace: Path | None = None, run_id: str | None = None) -> None
     What the agent saved is kept, and so are the takes ElevenLabs already made. `run_id` names the run, and can be
     None when one agent is working there. Raises when the run is not going.
     """
-    sfx_steering.cancel_sfx(workspace, run_id)
+    sfx_chats.cancel_sfx(workspace, run_id)
 
 
 def rename_chat(name: str, run_id: str | None = None, workspace: Path | None = None) -> str:
@@ -667,7 +711,7 @@ def rename_chat(name: str, run_id: str | None = None, workspace: Path | None = N
 
 
 def read_sfx_activity(workspace: Path | None = None, after: str | None = None) -> SfxActivity:
-    """What the agents that make the workspace's sound effects did, and every ElevenLabs call that made one.
+    """What the agents that make the workspace's sound effects did, and every provider call that made one.
 
     Args:
         workspace: The top-level directory of the user's project; the working directory when None.
@@ -675,10 +719,9 @@ def read_sfx_activity(workspace: Path | None = None, after: str | None = None) -
 
     Returns:
         Every run, oldest first, with its status, its session, and its chat. The events, each run's together, from `started`
-        to `finished` or `failed`, with an `agent` event for each thing the agent did. Every call: one run of one node
-        of the flow, with the run that made it when an agent did, its prompt, its parameters, and its takes, each with
-        its credits and the files saved from it. The names chats were given. The flow new sounds go on, with its link.
-        The account's credits as they were before the last sound.
+        to `finished` or `failed`, with an `agent` event for each thing the agent did. Each call lists its audio provider,
+        prompt, parameters, takes, saved files and the run that made it. Also includes chat names, the current
+        ElevenLabs flow and the last credit balance.
     """
     return sfx_activity.read_sfx_activity(workspace, after)
 
@@ -706,7 +749,7 @@ def save_sfx(
         workspace: The top-level directory of the user's project, whose `.audio-production` holds the audio; the working
             directory when None.
     """
-    return sfx_saving.save_sfx(name, take, url, replace, workspace)
+    return sfx_elevenlabs_saving.save_sfx(name, take, url, replace, workspace)
 
 
 def stopped_by_signals(run: Run) -> AbstractContextManager[None]:

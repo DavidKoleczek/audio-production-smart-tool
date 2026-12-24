@@ -200,8 +200,8 @@ class AgentProviders(BaseModel):
 
 # region: Audio providers
 
-AudioProvider = Literal["elevenlabs"]
-AUDIO_PROVIDERS: tuple[AudioProvider, ...] = ("elevenlabs",)
+AudioProvider = Literal["elevenlabs", "chatgpt"]
+AUDIO_PROVIDERS: tuple[AudioProvider, ...] = get_args(AudioProvider)
 
 
 class AudioProviderSignIn(BaseModel):
@@ -219,8 +219,10 @@ class AudioProviderStatus(BaseModel):
     """One service the tool's agents make audio with, and whether each agent provider is signed in to it."""
 
     audio_provider: AudioProvider
-    mcp_server: str = Field(description="The address of the MCP server the agents reach it through")
-    agent_providers: list[AudioProviderSignIn] = Field(description="In `AGENT_PROVIDERS` order")
+    mcp_server: str = Field(description="The MCP server address or connector name")
+    agent_providers: list[AudioProviderSignIn] = Field(
+        description="One entry per connection. ChatGPT uses Codex for every agent."
+    )
 
 
 class AudioProviders(BaseModel):
@@ -481,7 +483,7 @@ SFX_MODELS: tuple[SfxModel, ...] = get_args(SfxModel)
 class SfxParameters(BaseModel):
     """What a sound effect is made with besides its prompt. None leaves one to the audio provider."""
 
-    duration_seconds: float | None = Field(default=None, ge=0.5, le=30)
+    duration_seconds: float | None = Field(default=None, ge=0.1, le=180)
     prompt_influence: Fraction | None = Field(
         default=None, description="How closely the sound follows the prompt, from 0 to 1"
     )
@@ -501,7 +503,7 @@ class SfxTake(BaseModel):
     """One sound a call made."""
 
     generation_id: str
-    session_id: str
+    session_id: str | None = None
     status: SfxStatus = Field(description="`unknown` when the agent's run ended before the take did")
     credits: float | None = Field(default=None, description="What it was charged, in the audio provider's credits")
     duration_seconds: float | None = None
@@ -513,12 +515,10 @@ class SfxTake(BaseModel):
 
 
 class SfxCall(BaseModel):
-    """One run of one node of a flow: the prompt and parameters it ran with, and a take for each sound asked for.
-
-    It is kept from when it is asked for, and has no takes until ElevenLabs starts them.
-    """
+    """One request to an audio provider, kept from the time it is made."""
 
     id: str
+    audio_provider: AudioProvider = "elevenlabs"
     run_id: str | None = Field(default=None, description="The agent's run that made it; None when no agent did")
     tool_call_id: str | None = Field(
         default=None, description="The agent's tool call that made it, as that run's events have it"
@@ -527,10 +527,8 @@ class SfxCall(BaseModel):
         default_factory=list,
         description="The agent's later tool calls that went on with it, as after one stopped waiting for its takes",
     )
-    time: datetime = Field(description="When ElevenLabs was asked to run the node")
-    finished: datetime | None = Field(
-        default=None, description="When ElevenLabs was seen to be done with every take; None until then"
-    )
+    time: datetime = Field(description="When the sound was requested")
+    finished: datetime | None = Field(default=None, description="When every take finished; None until then")
     flow_id: str | None = Field(default=None, description="None until the sound has a node, as are the node's fields")
     node_id: str | None = None
     node_url: str | None = Field(default=None, description="Where the node opens in ElevenLabs")
@@ -572,7 +570,7 @@ class SfxRecord(BaseModel):
 
 
 class SfxCreated(BaseModel):
-    """What `create_elevenlabs_sfx` made."""
+    """The sound effects saved from one provider call."""
 
     call: SfxCall = Field(description="The call that made the sound, with every take")
     saved: list[SfxRecord] = Field(description="The record of each take saved, in the order they were made")
@@ -788,6 +786,7 @@ class AppSfxPicks(SfxParameters):
     A model or an agent provider is kept by its name alone, so one kept that the tool no longer offers still reads.
     """
 
+    audio_provider: AudioProvider = "elevenlabs"
     sfx_model: str | None = Field(default=None, description="The audio provider's model each sound is made with")
     takes: int = Field(default=1, ge=1, le=4, description="How many takes of each sound to make")
     agent_provider: str | None = None

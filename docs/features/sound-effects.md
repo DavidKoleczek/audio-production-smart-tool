@@ -1,14 +1,15 @@
 # Sound effects
 
-Audio Production makes sound effects in ElevenLabs in two ways: through an agent (`produce-sfx`) that writes prompts, generates takes, and checks results, or directly (`create-elevenlabs-sfx`) from a finished prompt with no agent. Both require an agent provider signed in to ElevenLabs (see [Providers](providers.md)).
+Use `produce-sfx` for an agent to write prompts and check takes. For a finished prompt, use `create-elevenlabs-sfx` or `create-chatgpt-sfx`. See [Providers](providers.md) for setup.
 
 ## Agent-driven production
 
 `produce-sfx` starts an agent in the workspace to fulfill a plain-language request.
 
-- The agent has `audio-production` on its `PATH`, the `prompting-sound-effects` craft skill, and the tool's own skill.
-- It writes the ElevenLabs prompt for each sound, calls `create-elevenlabs-sfx` to generate and save files, and places new sounds into an appropriate existing or new app tab.
-- Any parameter set on the `produce-sfx` request (`sfx_model`, `duration_seconds`, `loop`, `prompt_influence`, `takes`, `new_flow`) applies automatically when the agent omits that flag in `create-elevenlabs-sfx`.
+- The agent has `audio-production` on its `PATH`, a prompting skill for each audio provider (`prompting-elevenlabs-sounds` and `prompting-chatgpt-sounds`), and the tool's own skill.
+- It makes sounds with the selected audio provider, and with the other one when the request asks for it.
+- It writes a prompt for each sound, calls the provider's command to generate and save files, and places new sounds into an appropriate existing or new app tab.
+- Any parameter set on the `produce-sfx` request (`sfx_model`, `duration_seconds`, `loop`, `prompt_influence`, `takes`, `new_flow`) applies automatically when the agent omits that flag in its generation command.
 - If the selected model has `hearing`, the agent receives a `listen` tool that plays workspace audio or reference clips as a small MP3 (up to the first minute). Models without `hearing` check generated sounds with `view-audio` and are told they cannot hear reference clips.
 - Runs can execute in the foreground or detached in a child process that survives after the caller exits.
 
@@ -38,6 +39,19 @@ While an agent is running, callers from any process can send it instructions (`s
 
 ## Direct generation
 
+### ChatGPT Sound
+
+`create-chatgpt-sfx` uses the Sound plugin through Codex without an agent turn.
+
+- A sound is named by its path with or without `.wav`. Retakes inherit the prompt, duration and loop setting. Setting `defaults` resets an omitted duration or loop setting instead.
+- Each take is a separate request. The original WAV is the only audio saved. The continuation data stays in `.agents/sfx/sound/`.
+- Use `tab` for app placeholders and `replace` to overwrite one file. Further takes are numbered.
+- The same request again goes on with an interrupted one: it checks the takes Sound has a task ID for, and makes the others. A blocked or failed generation stops the call.
+- A command run by an agent waits about 90 seconds for its takes, then asks for the same command again.
+- A loop is requested in the prompt. The ElevenLabs model, prompt influence and flow settings do not apply.
+
+### ElevenLabs
+
 `create-elevenlabs-sfx` runs one ElevenLabs sound generation call with no AI agent. Several calls can run concurrently; a call typically finishes in about ten seconds.
 
 - A sound is identified by its `name` (its path in `.audio-production/` with or without `.mp3`). Calling again with an existing sound's name creates a retake on that sound's ElevenLabs node.
@@ -48,7 +62,7 @@ While an agent is running, callers from any process can send it instructions (`s
 
 ## ElevenLabs flows, formats, and credits
 
-- All sounds in a workspace share one ElevenLabs flow, created automatically on the first sound (or recreated if ElevenLabs no longer has it). Flows are named `<workspace-folder> (Audio Production)`, with numeric suffixes for subsequent flows created via `new_flow`.
+- All ElevenLabs sounds in a workspace share one ElevenLabs flow, created automatically on the first sound (or recreated if ElevenLabs no longer has it). Flows are named `<workspace-folder> (Audio Production)`, with numeric suffixes for subsequent flows created via `new_flow`.
 - Each sound gets one `sfx` node labeled with its workspace name. Retakes re-run that node so earlier takes stay grouped on it.
 - New nodes are placed in rows beneath existing nodes without moving existing ones.
 - Before generating, Audio Production checks the account's credits against the maximum cost of the call and aborts without generating if credits are insufficient. ElevenLabs's reported credit counter trails actual usage by a few minutes.
@@ -82,7 +96,21 @@ async def produce_sfx(
     origin: str | None = None,
     detach: bool = False,
     intelligence: Intelligence | None = None,
+    audio_provider: AudioProvider | None = None,
 ) -> Run: ...
+
+
+async def create_chatgpt_sfx(
+    name: str,
+    prompt: str | None = None,
+    duration_seconds: float | None = None,
+    loop: bool | None = None,
+    takes: int | None = None,
+    tab: str | None = None,
+    replace: bool = False,
+    defaults: bool = False,
+    workspace: Path | None = None,
+) -> SfxCreated: ...
 
 
 async def create_elevenlabs_sfx(
@@ -135,9 +163,10 @@ def stopped_by_signals(run: Run) -> AbstractContextManager[None]: ...
   - `steer(message, origin=None, references=None)`: Delivers a steering message to the running agent.
   - `cancel()`: Stops the run and waits for it to finish as `cancelled`.
   - `result()`: Waits for and returns `RunResult` (`run_id`, `workspace`, `status`, `message`, `session_id`, `usage` with token counts and optional USD `cost`, and `error`). `status` is `done`, `failed`, `cancelled`, or `timed-out`.
+- `create_chatgpt_sfx` returns `SfxCreated` with the call, WAV records, optional tab and no credits. Duration is 0.1 to 180 seconds in steps of 0.1. A new sound defaults to 5 seconds and one take.
 - `create_elevenlabs_sfx` returns `SfxCreated`: `call` (`SfxCall`), `saved` (list of `SfxRecord`), `credits` (`SfxCredits | None`), and `tab` (`AppTab | None`). `prompt` is up to 450 characters (required for new sounds); `duration_seconds` is `0.5` to `30`; `prompt_influence` is `0` to `1`; `takes` is `1` to `4`; `sfx_model` is in `SFX_MODELS` (`("eleven_text_to_sound_v3",)`).
 - `steer_sfx` and `cancel_sfx` signal a running agent from any process; both raise `not-running` when the run is inactive.
-- `read_sfx_activity` returns `SfxActivity`: `runs` (`RunRecord` list, crashed runs reported as `failed`), `events` (`RunEvent` list, filtered after `after`), `calls` (`SfxCall` list with `SfxTake` entries, where `status` is `unknown` if a run ended before ElevenLabs finished), `chat_names`, `flow` (`SfxFlow | None`), `credits` (`SfxCredits | None`), and `cursor`.
+- `read_sfx_activity` returns `SfxActivity`: `runs` (`RunRecord` list, crashed runs reported as `failed`), `events` (`RunEvent` list, filtered after `after`), `calls` (`SfxCall` list with `SfxTake` entries, where `status` is `unknown` if a run ended before the provider finished), `chat_names`, `flow` (`SfxFlow | None`), `credits` (`SfxCredits | None`), and `cursor`.
 - `rename_chat` returns the chat's resulting name; raises `no-such-run` if `run_id` is unknown. `run_id=None` is permitted only inside a `produce_sfx` agent command for its own chat, preserving any existing name.
 - `save_sfx` downloads a take by `take` (generation ID) or `url` (ElevenLabs content host URL only) and returns `SfxRecord` (`name`, `audio_provider`, `model`, `prompt`, `parameters`, `duration_seconds`, `credits`, `flow_id`, `node_id`, `session_id`, `generation_id`, `saved`). Raises `no-such-take`, `already-exists`, `not-audio`, or `download-failed` (including expired ElevenLabs links).
 - `stopped_by_signals(run)` returns a context manager that stops `run` on process-terminating signals and restores signal handlers on exit.
@@ -156,9 +185,10 @@ audio-production produce-sfx <prompt> [options]
 
 - `<prompt>`: Plain-language description for the agent.
 - `--reference <file>`: Repeatable file path for the agent to inspect.
+- `--audio-provider elevenlabs|chatgpt` selects the provider for this request. Defaults to the previous provider in the same chat or ElevenLabs for a new chat.
 - `--sfx-model <id>`: ElevenLabs model ID (`eleven_text_to_sound_v3`).
-- `--duration-seconds <n>`: Target duration (`0.5` to `30`).
-- `--loop`, `--no-loop`: Force seamless looping on or off; omitted leaves the choice to the agent.
+- `--duration-seconds <n>`: Target duration in seconds. ElevenLabs takes 0.5 to 30, ChatGPT takes 0.1 to 180 in steps of 0.1.
+- `--loop`, `--no-loop`: Request a seamless loop or leave the instruction out.
 - `--prompt-influence <n>`: Prompt adherence (`0` to `1`).
 - `--takes <n>`: Takes per sound (`1` to `4`).
 - `--new-flow`: Start a new ElevenLabs flow with the next sound.
@@ -170,6 +200,16 @@ audio-production produce-sfx <prompt> [options]
 - `--timeout-seconds <n>`: Maximum run duration before stopping as `timed-out`.
 - `--origin <name>`: Caller label recorded on the run (such as `app`).
 - `--detach`: Launch the agent in a background process, print the first event, and exit `0`.
+
+### `create-chatgpt-sfx`
+
+Prints the saved WAV paths and durations, or `SfxCreated` with `--json`.
+
+```bash
+audio-production create-chatgpt-sfx --name phones/desk --prompt "Rotary phone ringing twice in a quiet office" --duration-seconds 10 --tab Phones
+```
+
+Use `--takes` for 1 to 4 takes. Use `--loop` or `--no-loop` to change the loop setting. Use `--replace` for a single take. Use `--defaults` to reset an omitted duration or loop setting on a retake.
 
 ### `create-elevenlabs-sfx`
 

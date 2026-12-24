@@ -69,8 +69,9 @@ File and folder dialogs for `choose_references` and `pin_reference_folder` open 
 
 ### Chat and sound effects
 
-- `produce_sfx(...)`: Starts a detached agent run (`origin="app"`). Accepts `prompt`, `sfx_model`, `duration_seconds`, `prompt_influence`, `loop`, `takes`, `new_flow`, `agent_provider`, `model`, `reasoning_effort`, `references`, and `chat`. Each reference must be an `upload` ID or a `path` offered by the app (workspace audio, library, pinned folder, or dialog selection); other paths fail with `not-offered`. Uploads are deleted once the run starts and kept if the request is refused. Returns `run_id`.
-- `create_elevenlabs_sfx(...)`: Calls library `create_elevenlabs_sfx` with `defaults=True` (`name`, `prompt`, `duration_seconds`, `prompt_influence`, `loop`, `takes`, `tab`, `agent_provider`) and returns `SfxCreated`. Completes even if the browser page closes.
+- `produce_sfx(...)`: Starts a detached agent run (`origin="app"`). Accepts `prompt`, `audio_provider`, `sfx_model`, `duration_seconds`, `prompt_influence`, `loop`, `takes`, `new_flow`, `agent_provider`, `model`, `reasoning_effort`, `references`, and `chat`. Each reference must be an `upload` ID or a `path` offered by the app (workspace audio, library, pinned folder, or dialog selection); other paths fail with `not-offered`. Uploads are deleted once the run starts and kept if the request is refused. Returns `run_id`.
+- `create_chatgpt_sfx(...)`: Calls library `create_chatgpt_sfx` with `defaults=True` (`name`, `prompt`, `duration_seconds`, `loop`, `takes` and `tab`). Returns `SfxCreated` with the saved WAV records.
+- `create_elevenlabs_sfx(...)`: Calls library `create_elevenlabs_sfx` with `defaults=True` (`name`, `prompt`, `sfx_model`, `duration_seconds`, `prompt_influence`, `loop`, `takes`, `tab`, `agent_provider`) and returns `SfxCreated`. Completes even if the browser page closes.
 - `steer_sfx(message, run_id, references=[])`, `cancel_sfx(run_id)`, `rename_chat(name, run_id)`, `read_sfx_activity(after=None)`: Call the matching library functions.
 - `list_sfx_models()`: Returns `SFX_MODELS` and the default.
 - `list_intelligence_models()`, `list_agent_providers()`, `list_audio_providers()`: Call the matching library functions.

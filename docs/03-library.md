@@ -11,7 +11,7 @@ Every capability of Audio Production lives in `audio_production.lib`. The CLI an
 
 Detailed signatures, return fields, and error reasons are on each feature page:
 
-- [Sound effects](features/sound-effects.md#python-api): `produce_sfx`, `Run`, `create_elevenlabs_sfx`, `steer_sfx`, `cancel_sfx`, `read_sfx_activity`, `rename_chat`, `save_sfx`, `stopped_by_signals`.
+- [Sound effects](features/sound-effects.md#python-api): `produce_sfx`, `Run`, `create_elevenlabs_sfx`, `create_chatgpt_sfx`, `steer_sfx`, `cancel_sfx`, `read_sfx_activity`, `rename_chat`, `save_sfx`, `stopped_by_signals`.
 - [Recording](features/recording.md#python-api): `record_audio`, `Recording`, `save_track`, `list_recording_devices`.
 - [App](features/app.md#python-api): `app_server`, `AppServer`, `app_view`, and `audio_production.adapters.mcp.run_stdio`.
 - [Tabs](features/tabs.md#python-api): `open_tab`, `list_tabs`, `close_tab`.

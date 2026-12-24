@@ -1,8 +1,9 @@
-"""Make sound effects with an agent: it writes each sound's prompt, makes and saves it in ElevenLabs with the tool's own
-command, and checks what came of it.
+"""Make sound effects with an agent that calls the audio providers through the tool: a run from its request to its end.
 
 Any number of agents work in a workspace at once, each in a chat of its own, which takes one request at a time. Their
 runs are kept in the workspace's data directory.
+`agent_setup/` holds what the agent is given and told. This module is also the process a detached run runs in; see
+shared/runs/detach.py.
 """
 
 import asyncio
@@ -15,26 +16,20 @@ from typing import NamedTuple
 
 from pydantic import Field
 
-from audio_production.capabilities.produce_sfx import (
-    activity,
-    calls,
-    chats,
-    creating,
-    flows,
-    listening,
-    prompting,
-    tooling,
-)
-from audio_production.capabilities.produce_sfx.store import Located, located
+from audio_production.capabilities.produce_sfx import activity, chats
+from audio_production.capabilities.produce_sfx.agent_setup import listening, prompting
+from audio_production.capabilities.produce_sfx.agent_setup.agent_request import agent_request
+from audio_production.capabilities.produce_sfx.providers import elevenlabs_flows
+from audio_production.capabilities.produce_sfx.storage import calls
+from audio_production.capabilities.produce_sfx.storage.files import Located, located
 from audio_production.intelligence.interface import AgentRun, Intelligence, resolve_agent_provider, select_intelligence
-from audio_production.intelligence.schemas import AgentRequest, Steering
+from audio_production.intelligence.schemas import Steering
 from audio_production.schemas import (
-    AGENT_PROVIDERS,
-    INTELLIGENCE_MODELS,
     SFX_MODELS,
     AgentProvider,
     AppTabs,
     AudioProductionError,
+    AudioProvider,
     ReasoningEffort,
     RunRecord,
     SfxModel,
@@ -42,7 +37,6 @@ from audio_production.schemas import (
 )
 from audio_production.shared.audio import moves
 from audio_production.shared.audio.store import found, make_data_directory
-from audio_production.shared.elevenlabs import HIDDEN_ELEVENLABS
 from audio_production.shared.runs import agent_events, sessions, steering, store
 from audio_production.shared.runs import detach as detaching
 from audio_production.shared.runs import references as run_references
@@ -51,7 +45,7 @@ from audio_production.shared.runs.requests import invalid, validated
 from audio_production.shared.runs.runs import InProcessRun, Run, RunOutput
 
 # What starts a detached run, given its request on stdin.
-BACKGROUND_COMMAND = [sys.executable, "-m", "audio_production.capabilities.produce_sfx.background"]
+BACKGROUND_COMMAND = [sys.executable, "-m", "audio_production.capabilities.produce_sfx.produce"]
 # The run's own timeout stops the agent. The agent's is a backstop, so it never ends the run first.
 AGENT_GRACE_SECONDS = 60
 BUSY = (
@@ -67,6 +61,7 @@ class ProduceSfxRequest(SfxParameters):
     prompt: str
     workspace: Path | None = None
     references: list[Path] = Field(default_factory=list)
+    audio_provider: AudioProvider | None = None
     sfx_model: SfxModel | None = None
     takes: int | None = Field(default=None, ge=1, le=4)
     new_flow: bool = False
@@ -100,6 +95,7 @@ async def produce_sfx(
     detach: bool = False,
     intelligence: Intelligence | None = None,
     tabs: AppTabs | None = None,
+    audio_provider: AudioProvider | None = None,
 ) -> Run:
     """Start an agent in the workspace on a request for sound effects, and return its run once it is kept. The agent
     picks the tab each sound goes in from `tabs`, those open in the app."""
@@ -108,6 +104,7 @@ async def produce_sfx(
         prompt=prompt,
         workspace=workspace,
         references=references or [],
+        audio_provider=audio_provider,
         sfx_model=sfx_model,
         duration_seconds=duration_seconds,
         loop=loop,
@@ -147,6 +144,7 @@ class Context(NamedTuple):
     """What the agent's work goes on with once its run is kept."""
 
     request: ProduceSfxRequest
+    audio_provider: AudioProvider
     place: Located
     run: RunRecord
     intelligence: Intelligence
@@ -174,7 +172,7 @@ async def start(request: ProduceSfxRequest, intelligence: Intelligence | None = 
         shutil.rmtree(run_folder, ignore_errors=True)
         raise
     if request.new_flow:
-        flows.leave(place.folder)
+        elevenlabs_flows.leave(place.folder)
     return InProcessRun(
         place.folder,
         place.workspace,
@@ -204,7 +202,14 @@ def _context(
     if intelligence is None:
         provider = resolve_agent_provider(provider)
     intelligence, model, effort = select_intelligence(intelligence, provider, request.model, request.reasoning_effort)
-    flow = None if request.new_flow else flows.current(place.folder)
+    previous = resumed or (so_far[-1] if so_far else None)
+    audio_provider: AudioProvider = request.audio_provider or (
+        previous.request.get("audio_provider", "elevenlabs") if previous else "elevenlabs"
+    )
+    if request.audio_provider is None:
+        _require_settings(request, audio_provider)
+    elevenlabs = audio_provider == "elevenlabs"
+    flow = elevenlabs_flows.current(place.folder) if elevenlabs and not request.new_flow else None
     run = RunRecord(
         id=run_id,
         prompt=request.prompt,
@@ -213,7 +218,8 @@ def _context(
             "model": model,
             "reasoning_effort": effort,
             "agent_provider": provider,
-            "sfx_model": request.sfx_model or SFX_MODELS[0],
+            "audio_provider": audio_provider,
+            "sfx_model": (request.sfx_model or SFX_MODELS[0]) if elevenlabs else None,
             "duration_seconds": request.duration_seconds,
             "loop": request.loop,
             "prompt_influence": request.prompt_influence,
@@ -232,6 +238,7 @@ def _context(
     )
     return Context(
         request=request,
+        audio_provider=audio_provider,
         place=place,
         run=run,
         intelligence=intelligence,
@@ -239,7 +246,7 @@ def _context(
         reasoning_effort=effort,
         resumed=resumed,
         earlier=so_far if resumed is None else [],
-        hears=_hears(provider, model),
+        hears=listening.hears(provider, model),
     )
 
 
@@ -247,21 +254,18 @@ async def _work(context: Context, output: RunOutput) -> str:
     """Run the agent on the request, and report what it does."""
     request, run, place = context.request, context.run, context.place
     agent = await context.intelligence.start(
-        AgentRequest(
+        agent_request(
             prompt=_prompt(context),
             model=context.model,
             reasoning_effort=context.reasoning_effort,
-            # The workspace, so the agent can use the rest of the project, and its commands default to its audio.
-            workspace=place.workspace,
+            place=place,
+            run_id=run.id,
+            audio_provider=context.audio_provider,
+            hears=context.hears,
             timeout_seconds=(
                 None if request.timeout_seconds is None else request.timeout_seconds + AGENT_GRACE_SECONDS
             ),
             resume=context.resumed.session_id if context.resumed is not None else None,
-            session_directory=place.folder / store.SESSIONS,
-            skill_directories=tooling.skill_directories(),
-            path_directories=[tooling.command_directory()],
-            environment={creating.RUN_VARIABLE: run.id},
-            mcp_servers=[HIDDEN_ELEVENLABS, *([listening.server(place.workspace)] if context.hears else [])],
         )
     )
     run.session_id = agent.session_id or run.session_id
@@ -274,7 +278,7 @@ async def _work(context: Context, output: RunOutput) -> str:
                 run.session_id = agent.session_id
             if event.kind == "terminal":
                 continue
-            output.event("agent", agent_events.shown(event), event.model_dump(mode="json"))
+            output.event("agent", agent_events.shown(event), agent_events.kept(event))
             if event.kind == "usage":
                 output.used(agent_events.added(run.usage, event.data))
     finally:
@@ -311,8 +315,18 @@ def _prompt(context: Context) -> str:
     if context.resumed is None:
         left_out = len(context.earlier) - len(earlier)
         chat = prompting.chat(activity.of_runs(place, earlier), left_out, place.folder, place.workspace)
-        return prompting.new(request.prompt, chat, references, audio, tabs, picked, context.hears, place.workspace)
-    return prompting.resume(request.prompt, references, audio, tabs, picked, context.hears)
+        return prompting.new(
+            request.prompt,
+            chat,
+            references,
+            audio,
+            tabs,
+            picked,
+            context.hears,
+            place.workspace,
+            context.audio_provider,
+        )
+    return prompting.resume(request.prompt, references, audio, tabs, picked, context.hears, context.audio_provider)
 
 
 async def _deliver(agent: AgentRun, context: Context, output: RunOutput) -> None:
@@ -343,15 +357,30 @@ async def _deliver(agent: AgentRun, context: Context, output: RunOutput) -> None
         await asyncio.sleep(agent_runs.POLL_SECONDS)
 
 
-def _hears(agent_provider: AgentProvider | None, model: str) -> bool:
-    """Whether the model hears audio a tool returns, which only the models the tool lists are known to."""
-    provider = agent_provider or AGENT_PROVIDERS[0]
-    return any(each.hearing for each in INTELLIGENCE_MODELS if each.agent_provider == provider and each.id == model)
-
-
 def _require_arguments(request: ProduceSfxRequest) -> None:
     """Raise for arguments the request cannot take, before anything is kept or started."""
     if not request.prompt.strip():
         raise invalid("The prompt is empty. Say what sound effects to make, or what to change.")
     if request.timeout_seconds is not None and request.timeout_seconds <= 0:
         raise invalid("timeout_seconds must be more than 0, or None for no limit.")
+    if request.audio_provider is not None:
+        _require_settings(request, request.audio_provider)
+
+
+def _require_settings(request: ProduceSfxRequest, provider: AudioProvider) -> None:
+    seconds = request.duration_seconds
+    if provider == "chatgpt":
+        if request.new_flow or request.prompt_influence is not None or request.sfx_model is not None:
+            raise invalid("Only ElevenLabs takes new_flow, prompt_influence and sfx_model. Leave them out for ChatGPT.")
+        if seconds is not None and seconds != round(seconds, 1):
+            raise invalid("ChatGPT takes duration_seconds in tenths of a second, from 0.1 to 180.")
+    elif seconds is not None and not 0.5 <= seconds <= 30:
+        raise invalid("ElevenLabs takes duration_seconds from 0.5 to 30.")
+
+
+def main() -> int:
+    return detaching.serve(lambda request: start(ProduceSfxRequest.model_validate_json(request)))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

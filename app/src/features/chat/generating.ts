@@ -1,6 +1,10 @@
 import { useSyncExternalStore } from "react";
 
-import { createElevenlabsSfx, type SfxCall } from "@/connection/api";
+import {
+  createChatGPTSfx,
+  createElevenlabsSfx,
+  type SfxCall,
+} from "@/connection/api";
 import { describe } from "@/connection/errors";
 import { readSfxActivityOn } from "@/features/chat/activity";
 import { pickedProvider } from "@/features/chat/agents";
@@ -65,7 +69,7 @@ export function forgetGenerating() {
 }
 
 /**
- * Make the sound of a call again as `edit` has it, in ElevenLabs with no agent, for the tab named `tab`. Resolves once
+ * Make the sound of a call again with the edited model and settings, without an agent, for the tab named `tab`. Resolves once
  * the tab shows that it is being made, or it is known that it cannot be. Its files then take that place, or it goes.
  */
 export async function generate(
@@ -83,13 +87,24 @@ export async function generate(
   await flushAppState();
   const before = new Set(appStateNow().making.map(({ id }) => id));
   let over = false;
-  void createElevenlabsSfx({
-    ...edit,
+  const sound = {
     prompt: edit.prompt.trim(),
     name,
     tab,
-    agent_provider: pickedProvider(appStateNow().sfx),
-  })
+    takes: edit.takes,
+    duration_seconds: edit.duration_seconds,
+    loop: edit.loop,
+  };
+  const making =
+    edit.audio_provider === "chatgpt"
+      ? createChatGPTSfx(sound)
+      : createElevenlabsSfx({
+          ...sound,
+          sfx_model: edit.sfx_model,
+          prompt_influence: edit.prompt_influence,
+          agent_provider: pickedProvider(appStateNow().sfx),
+        });
+  void making
     .catch((cause: unknown) => {
       if (askedIn === generation) {
         setError(`${baseName(name)} was not made. ${describe(cause)}`);

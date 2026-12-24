@@ -14,8 +14,11 @@ from conftest import tone
 import pytest
 
 from audio_production import lib
-from audio_production.capabilities.produce_sfx import creating, produce, saving
-from audio_production.capabilities.produce_sfx.store import located
+from audio_production.capabilities.produce_sfx import produce
+from audio_production.capabilities.produce_sfx.providers import elevenlabs as elevenlabs_provider
+from audio_production.capabilities.produce_sfx.providers import elevenlabs_saving
+from audio_production.capabilities.produce_sfx.storage.calls import RUN_VARIABLE
+from audio_production.capabilities.produce_sfx.storage.files import located
 from audio_production.intelligence.events import EventLog
 from audio_production.intelligence.interface import McpCall, mcp_answer
 from audio_production.intelligence.schemas import (
@@ -26,7 +29,7 @@ from audio_production.intelligence.schemas import (
     McpServer,
     Steering,
 )
-from audio_production.schemas import SFX_MODELS, AgentProvider, AudioProductionError, SfxCreated
+from audio_production.schemas import SFX_MODELS, AgentProvider, AudioProductionError, AudioProvider, SfxCreated
 from audio_production.shared.runs import runs, store
 
 FLOW = "FLOW1"
@@ -67,7 +70,6 @@ class FakeElevenLabs:
         self.agent_providers.append(agent_provider)
 
         async def call(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
-            assert tool in (server.enabled_tools or [])
             self.asked.append((tool, copy.deepcopy(arguments)))
             # Others go on while the server answers.
             await asyncio.sleep(0)
@@ -243,18 +245,26 @@ class FakeSfxRun:
             self._ended.set_result(result)
             self._log.emit(AgentEvent(kind="terminal", text=result.error or result.text, data=result.model_dump()))
 
-    async def creates(self, name: str, prompt: str | None = None, **asked: Any) -> SfxCreated:
-        """Make a sound as the agent's shell would, in the environment its commands run in."""
+    async def creates(
+        self, name: str, prompt: str | None = None, provider: AudioProvider | None = None, **asked: Any
+    ) -> SfxCreated:
+        """Make a sound as the agent's shell would, in the environment its commands run in, with the audio provider
+        the user selected unless another is named."""
         call_id = f"call-{uuid.uuid4().hex[:8]}"
-        command = f'audio-production create-elevenlabs-sfx --name {name} --prompt "{prompt}"'
+        selected = "Make each sound with `audio-production create-chatgpt-sfx`" in self.request.prompt
+        chatgpt = selected if provider is None else provider == "chatgpt"
+        command = (
+            f'audio-production create-{"chatgpt" if chatgpt else "elevenlabs"}-sfx --name {name} --prompt "{prompt}"'
+        )
         arguments = {"command": command}
         self.emit("tool_call", f"Bash {command}", tool_call_id=call_id, tool_name="Bash", arguments=arguments)
         # A command takes a moment to start, by when the run has told of it.
-        run_id = self.request.environment[creating.RUN_VARIABLE]
+        run_id = self.request.environment[RUN_VARIABLE]
         told = store.run_folder(located(self.request.workspace).folder, run_id) / store.EVENTS
         while call_id not in told.read_text(encoding="utf-8"):
             await asyncio.sleep(0.001)
-        making = lib.create_elevenlabs_sfx(name=name, prompt=prompt, workspace=self.request.workspace, **asked)
+        create = lib.create_chatgpt_sfx if chatgpt else lib.create_elevenlabs_sfx
+        making = create(name=name, prompt=prompt, workspace=self.request.workspace, **asked)
         with self._shell():
             # A command reads its environment as it starts, and here that is every agent's.
             task = asyncio.Task(making, loop=asyncio.get_running_loop(), eager_start=True)
@@ -347,8 +357,8 @@ def fake_elevenlabs(monkeypatch: pytest.MonkeyPatch, folder: Path) -> FakeSfxAge
     every link gives one second of a tone, made in `folder`."""
     sound = tone(folder / "sound.mp3")
     agent = FakeSfxAgent(FakeElevenLabs())
-    monkeypatch.setattr(creating, "mcp_connection", agent.elevenlabs.connection)
-    monkeypatch.setattr(saving, "download", lambda url, path: shutil.copyfile(sound, path))
+    monkeypatch.setattr(elevenlabs_provider, "mcp_connection", agent.elevenlabs.connection)
+    monkeypatch.setattr(elevenlabs_saving, "download", lambda url, path: shutil.copyfile(sound, path))
     monkeypatch.setattr(runs, "POLL_SECONDS", 0.01)
     return agent
 

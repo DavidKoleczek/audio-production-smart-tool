@@ -1,6 +1,6 @@
 # Providers
 
-Model-backed capabilities run an AI agent through an agent provider (`codex` or `claude`). Generating sound effects connects that agent provider to an audio provider (ElevenLabs) over MCP.
+Model-backed capabilities run an AI agent through an agent provider (`codex` or `claude`). Generating sound effects connects that agent provider to an audio provider (ElevenLabs or ChatGPT Sound) over MCP.
 
 ## Agent providers
 
@@ -9,9 +9,13 @@ Install one or both agent providers through optional package extras (`codex`, `c
 - `codex`: Built on the [OpenAI Codex SDK](https://github.com/openai/codex/tree/main/sdk/python). Uses the Codex CLI sign-in (ChatGPT or API key) and `~/.codex/config.toml`. Default model: `gpt-6.3-astra` at `medium` reasoning effort.
 - `claude`: Built on the [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-python). Uses Claude Code settings and credentials (`ANTHROPIC_API_KEY` or a cloud provider). Default model: `claude-opus-5-6` at `medium` reasoning effort. On Windows, its shell is Git Bash, or Claude Code's PowerShell tool if Git Bash is absent.
 
-An agent runs inside the workspace with its provider's shell, file, and web tools plus the user's configured MCP servers. Runs execute without interactive approval prompts and without a tool to ask the user questions.
+An agent runs inside the workspace with its provider's shell, file, and web tools plus the user's configured MCP servers. Runs execute without interactive approval prompts and without a tool to ask the user questions. Claude runs in auto mode, where Claude Code refuses actions it judges risky and tells the agent why.
 
 Both providers implement the `Intelligence` protocol in `audio_production.intelligence.interface`.
+
+- `capabilities/produce_sfx/agent_setup/agent_request.py`: What a sound effects agent is given: its prompt, skills, MCP servers, and environment.
+- `intelligence/codex/setup.py`: The Codex SDK options made from it.
+- `intelligence/claude/setup.py`: The Claude Agent SDK options made from it.
 
 ## Intelligence models and hearing
 
@@ -23,7 +27,17 @@ Listing intelligence models returns the curated models for installed agent provi
 
 ## Audio providers
 
-ElevenLabs is the audio provider, accessed exclusively through its hosted [MCP server](https://elevenlabs.io/docs/eleven-api/resources/mcp-server) at `https://api.elevenlabs.io/v1/mcp` (named `elevenlabs`). No ElevenLabs API key is used.
+Select the audio provider independently of the agent with `--audio-provider`.
+
+### ChatGPT Sound
+
+Install the `codex` extra, sign in to Codex with ChatGPT and enable the Sound plugin. Both Codex and Claude agents use that connection. No ElevenLabs sign-in is required.
+
+`create-chatgpt-sfx` opens an ephemeral Codex thread, checks the Sound connector on `codex_apps`, and calls it through `mcpServer/tool/call` without starting an agent turn. The connection retains the MCP resource links until the files are downloaded.
+
+### ElevenLabs
+
+ElevenLabs is accessed exclusively through its hosted [MCP server](https://elevenlabs.io/docs/eleven-api/resources/mcp-server) at `https://api.elevenlabs.io/v1/mcp` (named `elevenlabs`). No ElevenLabs API key is used.
 
 Each agent provider signs in to the ElevenLabs MCP server once, with [`sign-in-audio-provider`](#sign-in-audio-provider), which opens a browser for OAuth. It runs the runtime that comes with the agent provider's SDK, so the Codex CLI and Claude Code do not have to be installed. Sign-in is keyed by server name and URL and applies to every workspace.
 
@@ -33,9 +47,8 @@ Each agent provider signs in to the ElevenLabs MCP server once, with [`sign-in-a
 ## How calls reach ElevenLabs
 
 - Deterministic ElevenLabs calls (`create-elevenlabs-sfx`) invoke the MCP server through an agent provider's stored sign-in via `mcp_connection` in `audio_production.intelligence.interface` without running an AI model. Because neither SDK documents this connection path, the `codex` and `claude` extras pin `openai-codex` and `claude-agent-sdk` to exact versions.
-- When an agent runs, Audio Production replaces any `elevenlabs` MCP server in the user's settings with its managed configuration and hides all ElevenLabs MCP tools from the agent so sound generation always goes through `create-elevenlabs-sfx`.
+- When an agent runs, Audio Production replaces any `elevenlabs` MCP server in the user's settings with its managed configuration. The agent can call all of its tools, which it looks up as needed, and is told to make sounds with `create-elevenlabs-sfx` unless the user asks for ElevenLabs's own tools or the command cannot do what is needed.
 - A run waits up to one minute for the MCP server to connect before sending its first message. Missing sign-in fails with reason `mcp-not-signed-in` (including the sign-in command); a connection timeout fails with `mcp-not-connected`.
-- Because Claude Code only hides tools at startup, the `claude` provider caches discovered server tool names in `claude/mcp-tools.json` in the user's state directory and restarts once if the server advertises new tools. See [Storage](../06-storage.md#user-state-directory).
 
 ## Python API
 
@@ -69,7 +82,7 @@ audio-production list-agent-providers [--json]
 
 ### `list-audio-providers`
 
-Reports ElevenLabs MCP server sign-in status for each agent provider and prints the sign-in command when needed.
+Reports ElevenLabs sign-in for each agent provider and Sound availability through Codex.
 
 ```bash
 audio-production list-audio-providers [--json]
@@ -77,10 +90,10 @@ audio-production list-audio-providers [--json]
 
 ### `sign-in-audio-provider`
 
-Signs an agent provider in to ElevenLabs in a browser. Exits `1` when it was not signed in.
+Signs an agent provider in to ElevenLabs in a browser. With `--audio-provider chatgpt` it checks the existing Codex sign-in and Sound connection. Exits `1` when it was not signed in.
 
 ```bash
-audio-production sign-in-audio-provider [--agent-provider codex|claude] [--audio-provider elevenlabs]
+audio-production sign-in-audio-provider [--agent-provider codex|claude] [--audio-provider elevenlabs|chatgpt]
 ```
 
 ### `list-intelligence-models`

@@ -1,6 +1,6 @@
 `cancel-sfx` stops an agent `produce-sfx` started in a workspace, from any process. The process running the agent
 stops it within a second or so, and the run ends as `cancelled`. What the agent saved is kept. Takes ElevenLabs already
-started are still made and charged, and stay on their nodes.
+started are still made and charged, and stay on their nodes. Sound may also finish a submitted take.
 
 ```bash
 audio-production cancel-sfx

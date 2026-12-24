@@ -8,7 +8,7 @@ import { Notice } from "@/components/ui/notice";
 import type { AppAudio } from "@/connection/api";
 import { useActivity } from "@/features/chat/activity";
 import { callThatMade } from "@/features/chat/calls";
-import { useShownThread } from "@/features/chat/chat";
+import { useShownThread, type SoundSettings } from "@/features/chat/chat";
 import {
   dismissGenerateError,
   generate,
@@ -67,7 +67,11 @@ export function TabView({
   /** Show the chat that made a sound, at that sound. */
   onShowChat: (thread: Thread, sound: string) => void;
   /** Write a message in a chat, or in a new one. */
-  onWriteInChat: (thread: Thread | null, message: string) => void;
+  onWriteInChat: (
+    thread: Thread | null,
+    message: string,
+    settings: SoundSettings,
+  ) => void;
   onNewChat: () => void;
 }) {
   const { calls } = useActivity();
@@ -226,8 +230,8 @@ export function TabView({
                         name={name}
                         call={call}
                         // The chat that made it knows what was asked of it.
-                        onInsert={(message) =>
-                          onWriteInChat(chat ?? shownThread, message)
+                        onInsert={(message, settings) =>
+                          onWriteInChat(chat ?? shownThread, message, settings)
                         }
                         onGenerate={(edit) => generate(call, edit, tab.name)}
                       />

@@ -18,8 +18,9 @@ from audio_production.shared.audio.names import moved_path, within
 from audio_production.shared.audio.store import audio_named, directories, found
 from audio_production.shared.runs.store import alive
 
-# Longer than any sound takes to make, so the process id of one kept for longer is another process's by now.
-MAKING_SECONDS = 600
+# Longer than any sound takes to make, so the process id of one kept for longer is another process's by now. Four takes
+# of ChatGPT Sound, made one after another, can take over an hour.
+MAKING_SECONDS = 90 * 60
 
 
 def list_tabs(workspace: Path | None = None) -> AppTabs:
