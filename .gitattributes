@@ -1,1 +1,3 @@
 src/audio_production/capabilities/app/static/** linguist-generated
+# The view inlines the icon's text, so its line endings have to be the same wherever the view is built.
+*.svg text eol=lf
