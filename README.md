@@ -6,6 +6,12 @@ This is a [Smart Tool](https://github.com/microsoft/amplifier-smart-tools) which
 
 ## Installation
 
+### Windows App
+
+Download the latest [AudioProductionSetup.exe](https://github.com/DavidKoleczek/audio-production-smart-tool/releases/latest) and open it. It installs the tool, keeps it updated, and adds a tray icon. See [Windows app](docs/07-windows-app.md).
+
+### Manual Install
+
 Prerequisites:
 - [uv](https://docs.astral.sh/uv/getting-started/installation/)
 - For the model-backed capabilities, one of:
@@ -23,9 +29,9 @@ To get started:
 npx skills add DavidKoleczek/audio-production-smart-tool
 # Install the tool with both agent providers, or with one by using [codex] or [claude] in place of [all]
 uv tool install "audio-production[all] @ git+https://github.com/DavidKoleczek/audio-production-smart-tool"
-# Check that the agent providers are signed in, and get the commands that sign them in to ElevenLabs
+# Check that the agent providers are signed in, and sign one in to ElevenLabs
 audio-production list-agent-providers
-audio-production list-audio-providers
+audio-production sign-in-audio-provider --agent-provider codex
 ```
 
 To use it as a library:
@@ -34,7 +40,7 @@ To use it as a library:
 uv add "audio-production[all] @ git+https://github.com/DavidKoleczek/audio-production-smart-tool"
 ```
 
-To update:
+The Windows app updates from its tray icon, and is uninstalled from Windows' installed apps. Otherwise, to update:
 
 ```bash
 npx skills update audio-production   # add -g for global installs
@@ -53,16 +59,16 @@ uv tool uninstall audio-production
 Each command works in a workspace, the top-level directory of your project: the working directory, or the one `--workspace` names. The audio is kept in its `.audio-production`. The app can be started from anywhere.
 
 ```bash
-# Run the app in background on your system at http://127.0.0.1:8790
+# Run the app in background on your system at http://127.0.0.1:8792
 # PowerShell (Windows)
-Start-Process audio-production -ArgumentList "app", "--port", "8790" -WindowStyle Hidden
+Start-Process audio-production -ArgumentList "app", "--port", "8792" -WindowStyle Hidden
 # Stop it on PowerShell
-Stop-Process -Id (Get-NetTCPConnection -LocalPort 8790 -State Listen).OwningProcess
+Stop-Process -Id (Get-NetTCPConnection -LocalPort 8792 -State Listen).OwningProcess
 
 # bash (macOS, Linux)
-nohup audio-production app --port 8790 > /dev/null 2>&1 &
+nohup audio-production app --port 8792 > /dev/null 2>&1 &
 # Stop it on bash
-pkill -f "audio-production app --port 8790"
+pkill -f "audio-production app --port 8792"
 
 # Serve the app as an MCP App
 audio-production mcp

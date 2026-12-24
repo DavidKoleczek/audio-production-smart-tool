@@ -22,10 +22,10 @@ from audio_production.schemas import (
     RecordingProgress,
     RecordingSource,
 )
-from audio_production.shared.audio import ffmpeg
 from audio_production.shared.audio.recording import Recording
 from audio_production.shared.audio.store import directories
 from audio_production.shared.audio.tracks import new_folder
+from audio_production.shared.runs.launch import detached_process
 from audio_production.shared.runs.requests import invalid, validated
 
 RECORDER = [sys.executable, "-m", recorder.__name__]
@@ -85,16 +85,9 @@ class ProcessRecording:
         self._lock = threading.Lock()
         self._heard = threading.Event()
         self._ended = threading.Event()
-        # A console of its own without a window on Windows, and a session of its own elsewhere, so Ctrl+C reaches only
-        # whoever started the recording, which then stops it.
-        self._process = subprocess.Popen(
-            RECORDER,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            creationflags=ffmpeg.NO_WINDOW,
-            start_new_session=True,
-        )
+        # Apart from whoever started the recording, so Ctrl+C reaches only them, who then stop it, and so what ends
+        # them with everything they started leaves it to save the file.
+        self._process = detached_process(RECORDER, subprocess.PIPE, subprocess.PIPE)
         request = RecorderRequest(
             path=root / name,
             name=name,

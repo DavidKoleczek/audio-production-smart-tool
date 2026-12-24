@@ -5,7 +5,6 @@ import io
 import json as json_module
 from pathlib import Path
 import sys
-import time
 from typing import Annotated, Any
 
 import typer
@@ -25,6 +24,7 @@ from audio_production.schemas import (
     AgentProvider,
     AppTab,
     AudioProductionError,
+    AudioProvider,
     AudioRelinking,
     ReasoningEffort,
     RecordingSource,
@@ -674,6 +674,19 @@ def list_audio_providers(
     typer.echo(providers.model_dump_json(indent=2) if json else providers.describe())
 
 
+@app.command()
+def sign_in_audio_provider(
+    agent_provider: Annotated[
+        AgentProvider | None,
+        typer.Option(help="The agent provider to sign in; the first installed one when omitted."),
+    ] = None,
+    audio_provider: Annotated[AudioProvider, typer.Option(help="The service to sign in to.")] = "elevenlabs",
+) -> None:
+    """Sign an agent provider in to a service agents make audio with. Opens a browser. Deterministic."""
+    provider = lib.sign_in_audio_provider(agent_provider=agent_provider, audio_provider=audio_provider)
+    typer.echo(f"{provider} is signed in to {audio_provider}.")
+
+
 @app.command("app")
 def app_(
     port: Annotated[int | None, typer.Option(help="The port to bind; a free one is chosen when omitted.")] = None,
@@ -692,10 +705,11 @@ def app_(
     """
     app_server = lib.app_server(workspace=workspace)
     typer.echo(app_server.open(port).url)
-    with contextlib.suppress(KeyboardInterrupt):
-        while True:
-            time.sleep(1)
-    app_server.close()
+    try:
+        with contextlib.suppress(KeyboardInterrupt):
+            app_server.wait(typer.echo)
+    finally:
+        app_server.close()
 
 
 @app.command()

@@ -33,7 +33,7 @@ requires:
   - name: elevenlabs-sign-in
     purpose: >-
       Each agent provider signed in once to ElevenLabs's MCP server, for making audio with ElevenLabs.
-      `audio-production list-audio-providers` says which are and names the commands that sign in.
+      `audio-production list-audio-providers` says which are, and `sign-in-audio-provider` signs one in.
     optional: true
     install: https://elevenlabs.io/docs/eleven-api/resources/mcp-server
 ---
@@ -52,7 +52,7 @@ It does not currently make music or speech, or edit audio.
 ## Setup
 
 Before the first sound effect on a machine, run `list-agent-providers` and `list-audio-providers`.
-Making sound effects needs one agent provider that is installed and signed in to ElevenLabs. The user runs the sign-in commands, since they open a browser.
+Making sound effects needs one agent provider that is installed and signed in to ElevenLabs. The user runs `sign-in-audio-provider`, since it opens a browser.
 
 ## Making sound effects
 

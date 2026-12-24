@@ -21,7 +21,7 @@ Common error reasons returned in structured error content:
 - `no-such-workspace`: The workspace folder no longer exists (it is not recreated).
 - `bad-arguments`: Tool arguments failed schema validation.
 
-Workspace tools, settings tools, `upload_file`, recording control/status tools (other than `record_audio` and `save_track`), hotkey tools, and provider/model listing tools are workspace-independent and never fail for workspace state.
+Workspace tools, settings tools, `upload_file`, recording control/status tools (other than `record_audio` and `save_track`), hotkey tools, provider/model tools, and Windows app tools are workspace-independent and never fail for workspace state.
 
 ### Workspace management
 
@@ -74,6 +74,17 @@ File and folder dialogs for `choose_references` and `pin_reference_folder` open 
 - `steer_sfx(message, run_id, references=[])`, `cancel_sfx(run_id)`, `rename_chat(name, run_id)`, `read_sfx_activity(after=None)`: Call the matching library functions.
 - `list_sfx_models()`: Returns `SFX_MODELS` and the default.
 - `list_intelligence_models()`, `list_agent_providers()`, `list_audio_providers()`: Call the matching library functions.
+- `sign_in_audio_provider(agent_provider)`: Runs `sign-in-audio-provider` in a terminal window and returns once it is done. Only on Windows. Fails with `mcp-not-signed-in`.
+
+### Windows app
+
+These ask the [Windows app](07-windows-app.md) that started the server. All but `read_windows_app` fail with `no-windows-app` when something else started it.
+
+- `read_windows_app()`: Returns `windows_app` (`version`, `update`, `updating`, `start_at_sign_in`, `skill`), or `None` when something else started the server.
+- `change_windows_app(start_at_sign_in=None)`, `check_for_update()`: Return the same fields after the change or the check.
+- `install_update()`, `install_agent_provider(agent_provider)`: End the server and start it again once done. Refused while something is being recorded.
+- `list_skill_agents()`: Returns the agents the Agent Skill can be installed for. The first call can download Node.js.
+- `install_skill(agents, mode)`, `remove_skill()`: Install the Agent Skill for `agents`, as a `symlink` or a `copy`, or remove it.
 
 ## Resources
 

@@ -28,7 +28,7 @@ Full flags, output behavior, and command-specific exit codes live on each featur
 - [App](features/app.md#cli): `app`, `mcp`.
 - [Tabs](features/tabs.md#cli): `open-tab`, `list-tabs`, `close-tab`.
 - [Audio management](features/audio-management.md#cli): `list-audio`, `view-audio`, `import-audio`, `move-audio`, `copy-audio`, `delete-audio`, `create-folder`, `move-folder`, `delete-folder`, `relink-audio`.
-- [Providers](features/providers.md#cli): `list-agent-providers`, `list-audio-providers`, `list-intelligence-models`.
+- [Providers](features/providers.md#cli): `list-agent-providers`, `list-audio-providers`, `sign-in-audio-provider`, `list-intelligence-models`.
 
 ## Metadata
 

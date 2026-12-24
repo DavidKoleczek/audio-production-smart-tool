@@ -417,7 +417,7 @@ async def test_a_stopped_run_interrupts_and_disconnects_so_the_session_can_be_re
         (
             {"status": "needs-auth"},
             "mcp-not-signed-in",
-            "`claude mcp add --transport http elevenlabs https://example.test/mcp`, then `claude mcp login elevenlabs`",
+            "`audio-production sign-in-audio-provider --audio-provider elevenlabs --agent-provider claude`",
         ),
         ({"status": "failed", "error": "Handshake failed."}, "mcp-not-connected", "Handshake failed."),
         ({"status": "disabled"}, "mcp-not-connected", "turned off"),

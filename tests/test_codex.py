@@ -404,7 +404,7 @@ async def test_a_run_connects_its_mcp_servers_before_its_first_turn_and_reports_
         (
             {"runtimeStatus": "authenticationRequired", "authStatus": "notLoggedIn"},
             "mcp-not-signed-in",
-            "`codex -c mcp_servers.elevenlabs.url=https://example.test/mcp mcp login elevenlabs`",
+            "`audio-production sign-in-audio-provider --audio-provider elevenlabs --agent-provider codex`",
         ),
         ({"runtimeStatus": "failed", "toolsError": "Handshake failed."}, "mcp-not-connected", "Handshake failed."),
         ({"runtimeStatus": "starting"}, "mcp-not-connected", "did not connect within"),

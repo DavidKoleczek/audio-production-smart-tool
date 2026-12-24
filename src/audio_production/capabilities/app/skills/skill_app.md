@@ -21,7 +21,7 @@ In the chat the user asks for sound effects, and an agent makes them as `produce
 audio-production app
 
 # on a fixed port, so a bookmark keeps working
-audio-production app --port 8790
+audio-production app --port 8792
 
 # on the audio of a workspace
 audio-production app --workspace ~/projects/game

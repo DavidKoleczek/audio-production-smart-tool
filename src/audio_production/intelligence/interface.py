@@ -177,16 +177,24 @@ def mcp_answer(server: McpServer, tool: str, text: str, failed: bool) -> dict[st
     return answer
 
 
-def mcp_sign_in(agent_provider: AgentProvider, server: McpServer) -> list[str]:
-    """The commands a person runs once in a terminal, in order, to sign the agent provider in to the remote MCP
-    server. Each agent provider keeps the sign-in by the server's name and URL, for every directory."""
+def mcp_sign_in(agent_provider: AgentProvider, server: McpServer) -> str:
+    """The command a person runs once in a terminal to sign the agent provider in to the remote MCP server."""
+    return f"{DISTRIBUTION} sign-in-audio-provider --audio-provider {server.name} --agent-provider {agent_provider}"
+
+
+def sign_in_to_mcp(agent_provider: AgentProvider, server: McpServer) -> None:
+    """Have the installed agent provider's own runtime sign in to the remote MCP server, in this process's terminal
+    and the person's browser, and return once it has ended, signed in or not. Each agent provider keeps the sign-in
+    by the server's name and URL, for every directory."""
     match agent_provider:
         case "codex":
-            return [f"codex -c mcp_servers.{server.name}.url={server.url} mcp login {server.name}"]
+            from audio_production.intelligence import codex
+
+            codex.sign_in_to_mcp(server)
         case "claude":
-            # Claude Code signs in only to a server in its settings; one added there for the directory it runs in
-            # leaves the person's other directories as they are.
-            return [f"claude mcp add --transport http {server.name} {server.url}", f"claude mcp login {server.name}"]
+            from audio_production.intelligence import claude
+
+            claude.sign_in_to_mcp(server)
 
 
 def select_intelligence(
@@ -256,10 +264,9 @@ def agent_environment(request: AgentRequest) -> dict[str, str]:
 
 def not_signed_in(agent_provider: AgentProvider, server: McpServer) -> AudioProductionError:
     """The failure of a run whose remote MCP server the agent provider has no sign-in for."""
-    commands = ", then ".join(f"`{command}`" for command in mcp_sign_in(agent_provider, server))
     return AudioProductionError(
         f"{agent_provider} is not signed in to the MCP server {server.name} at {server.url}. Sign in once in a "
-        f"terminal with {commands}, which opens a browser, then try again.",
+        f"terminal with `{mcp_sign_in(agent_provider, server)}`, which opens a browser, then try again.",
         "mcp-not-signed-in",
     )
 

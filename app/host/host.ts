@@ -13,6 +13,7 @@ import {
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 
+import { RELOAD_ONCE_RESTARTED } from "../src/connection/restart";
 import { QuietPostMessageTransport } from "../src/connection/transport";
 
 const HOST = { name: "Audio Production browser host", version: "1.0.0" };
@@ -20,6 +21,9 @@ const VIEW_URI = "ui://audio-production/app";
 const SANDBOX_ATTRIBUTE = "allow-scripts allow-same-origin allow-forms";
 const PROXY_READY: McpUiSandboxProxyReadyNotification["method"] =
   "ui/notifications/sandbox-proxy-ready";
+// The view times each of its calls and cancels one that takes too long, so a day is only to keep the SDK from ending
+// one after its own minute.
+const CALL_TIMEOUT_MS = 86_400_000;
 
 const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
 const theme = (): McpUiTheme => (darkScheme.matches ? "dark" : "light");
@@ -58,11 +62,16 @@ async function connect(): Promise<Client> {
   return client;
 }
 
+// Whether the view said that the server is about to end and come back as another install.
+let reloadsOnceRestarted = false;
+
 /**
  * Sends requests over `first`, until the server was stopped and started again. It then refuses the session it does not
- * know, having done nothing, so the request is sent again in a new one.
+ * know, having done nothing, so the request is sent again in a new one. A server of another version has another view,
+ * and one the view said would be another install has other models, so the page loads again then.
  */
 function requester(first: Client) {
+  const version = first.getServerVersion()?.version;
   let current = Promise.resolve(first);
   return async function send<Answer>(
     request: (client: Client) => Promise<Answer>,
@@ -78,9 +87,19 @@ function requester(first: Client) {
       if (current === sent) {
         const next = connect();
         current = next;
-        next.catch(() => {
-          current = sent;
-        });
+        next.then(
+          (client) => {
+            if (
+              reloadsOnceRestarted ||
+              client.getServerVersion()?.version !== version
+            ) {
+              location.reload();
+            }
+          },
+          () => {
+            current = sent;
+          },
+        );
       }
       return request(await current);
     }
@@ -154,13 +173,16 @@ function createBridge(client: Client): AppBridge {
   const send = requester(client);
   bridge.oncalltool = (params, { mcpReq }) =>
     send((to) =>
-      to.request({ method: "tools/call", params }, { signal: mcpReq.signal }),
+      to.request(
+        { method: "tools/call", params },
+        { signal: mcpReq.signal, timeout: CALL_TIMEOUT_MS },
+      ),
     );
   bridge.onreadresource = (params, { mcpReq }) =>
     send((to) =>
       to.request(
         { method: "resources/read", params },
-        { signal: mcpReq.signal },
+        { signal: mcpReq.signal, timeout: CALL_TIMEOUT_MS },
       ),
     );
   bridge.onopenlink = async ({ url }) => {
@@ -191,6 +213,14 @@ async function main(): Promise<void> {
   const view = await readView(client);
   const iframe = await loadSandbox(sandboxUrl(), view.permissions);
 
+  window.addEventListener("message", ({ source, data }) => {
+    if (
+      source === iframe.contentWindow &&
+      data?.type === RELOAD_ONCE_RESTARTED
+    ) {
+      reloadsOnceRestarted = true;
+    }
+  });
   const bridge = createBridge(client);
   const initialized = new Promise<void>((resolve) => {
     bridge.oninitialized = () => resolve();

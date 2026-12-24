@@ -55,6 +55,10 @@ class Recordings:
         """Whether `source` is being recorded."""
         return any(each.source == source and each.error is None for each in self.read().recordings)
 
+    def any_going(self) -> bool:
+        """Whether anything is being recorded."""
+        return any(each.error is None for each in self.read().recordings)
+
     def refuse(self, name: str, workspace: Path) -> None:
         """Raise when the audio file `name` in `workspace`, or one in the folder it is, is being recorded."""
         for each in self.read().recordings:

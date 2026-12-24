@@ -1,6 +1,10 @@
 // Written by `uv run build-app.py types` from the tools the view calls, in
 // src/audio_production/capabilities/app/view_tools.py. Change them there, not here.
 
+export type AgentProviderArguments = {
+  agent_provider: "codex" | "claude";
+};
+
 /** One agent provider on this machine: whether it is installed, and whether and how it is signed in. */
 export type AgentProviderStatus = {
   agent_provider: "codex" | "claude";
@@ -201,8 +205,8 @@ export type AudioMove = {
 export type AudioProviderSignIn = {
   agent_provider: "codex" | "claude";
   signed_in: boolean;
-  /** The commands that sign it in, run once in a terminal, in order */
-  sign_in: string[];
+  /** The command that signs it in, run once in a terminal */
+  sign_in: string;
   /** What kept the agent provider from being asked, such as it not being installed; None when it was */
   problem: string | null;
 };
@@ -265,6 +269,11 @@ export type AudioView = {
 export type CancelSfxArguments = {
   /** The run to stop */
   run_id: string;
+};
+
+export type ChangeWindowsAppArguments = {
+  /** Whether it starts when the person signs in to Windows; None to leave it */
+  start_at_sign_in?: boolean | null;
 };
 
 export type ChooseAudioArguments = {
@@ -365,6 +374,20 @@ export type ImportUploadArguments = {
   upload: string;
   /** The folder to put it in; None for the top */
   folder?: string | null;
+};
+
+export type InstallSkillArguments = {
+  /** Ids from `list_skill_agents`; those that read the shared folder have it anyway */
+  agents: string[];
+  /** How an agent with a folder of its own gets it: a link to the shared copy, or a copy */
+  mode: "symlink" | "copy";
+};
+
+/** The Windows app's Agent Skill, where it is installed. */
+export type InstalledSkill = {
+  /** The agents it is for, as the skills CLI names them */
+  agents: string[];
+  mode: "symlink" | "copy";
 };
 
 /** What runs a model-backed capability: the agent provider, the AI model, and the reasoning effort. */
@@ -781,6 +804,35 @@ export type ShowFileArguments = {
   name?: string | null;
 };
 
+/** An agent the skills CLI knows, which the Windows app's Agent Skill can be installed for. */
+export type SkillAgent = {
+  id: string;
+  name: string;
+  /** Where it reads its skills from */
+  folder: string;
+  /** Whether it reads the shared folder, which always has the skill */
+  shares: boolean;
+  /** Whether it is on this computer */
+  detected: boolean;
+};
+
+/** The agents, as the skills CLI lists them. */
+export type SkillAgents = {
+  /** The person's folder, which the agents' folders are in */
+  home: string;
+  /** The shared folder */
+  shared: string;
+  agents: SkillAgent[];
+  /** The ids of the agents on this computer that have the skill */
+  installed: string[];
+};
+
+/** What started this server. */
+export type StartedBy = {
+  /** None when it was not the Windows app */
+  windows_app: WindowsApp | null;
+};
+
 /** The run a request from the chat started. */
 export type StartedRun = {
   /** As `read_sfx_activity` then has it */
@@ -813,6 +865,18 @@ export type ViewAudioArguments = {
   bins?: number;
   /** A program in the file's `tracks`, for what it played; None for the file itself */
   track?: string | null;
+};
+
+/** What the Windows app that started the app's server is like now. */
+export type WindowsApp = {
+  version: string;
+  /** The newer version there is to update to; None when there is none */
+  update: string | null;
+  updating: boolean;
+  /** Whether it starts when the person signs in to Windows */
+  start_at_sign_in: boolean;
+  /** None when the Agent Skill is not installed */
+  skill: InstalledSkill | null;
 };
 
 /** `AppSettings()` in Python. */
@@ -942,4 +1006,13 @@ export type ViewTools = {
   list_intelligence_models: { arguments: NoArguments; result: IntelligenceModels };
   list_agent_providers: { arguments: NoArguments; result: AgentProviders };
   list_audio_providers: { arguments: NoArguments; result: AudioProviders };
+  sign_in_audio_provider: { arguments: AgentProviderArguments; result: NoResult };
+  read_windows_app: { arguments: NoArguments; result: StartedBy };
+  change_windows_app: { arguments: ChangeWindowsAppArguments; result: WindowsApp };
+  check_for_update: { arguments: NoArguments; result: WindowsApp };
+  install_update: { arguments: NoArguments; result: WindowsApp };
+  install_agent_provider: { arguments: AgentProviderArguments; result: WindowsApp };
+  list_skill_agents: { arguments: NoArguments; result: SkillAgents };
+  install_skill: { arguments: InstallSkillArguments; result: WindowsApp };
+  remove_skill: { arguments: NoArguments; result: WindowsApp };
 };

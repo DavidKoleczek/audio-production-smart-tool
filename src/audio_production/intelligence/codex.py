@@ -8,8 +8,10 @@ from datetime import UTC, datetime
 from importlib.metadata import version
 import json
 import shutil
+import subprocess
 from typing import Any
 
+from codex_cli_bin import bundled_codex_path
 from openai_codex import (
     ApprovalMode,
     AsyncCodex,
@@ -429,6 +431,14 @@ def mcp_signed_in(server: McpServer) -> bool:
     except Exception as error:
         raise _unavailable(error) from None
     return status is not None and status.auth_status != McpAuthStatus.not_logged_in
+
+
+def sign_in_to_mcp(server: McpServer) -> None:
+    """Sign Codex in to the remote MCP server, in this process's terminal and the person's browser. It changes nothing
+    in the person's config."""
+    overrides = (*TELEMETRY_OFF, f"mcp_servers.{server.name}.url={server.url}")
+    options = [part for override in overrides for part in ("-c", override)]
+    subprocess.run([bundled_codex_path(), *options, "mcp", "login", server.name], check=False)
 
 
 @contextlib.asynccontextmanager

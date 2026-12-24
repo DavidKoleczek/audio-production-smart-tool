@@ -25,30 +25,16 @@ Listing intelligence models returns the curated models for installed agent provi
 
 ElevenLabs is the audio provider, accessed exclusively through its hosted [MCP server](https://elevenlabs.io/docs/eleven-api/resources/mcp-server) at `https://api.elevenlabs.io/v1/mcp` (named `elevenlabs`). No ElevenLabs API key is used.
 
-Each agent provider signs in to the ElevenLabs MCP server once from a terminal, which opens a browser for OAuth. Sign-in is keyed by server name and URL and applies to every workspace:
+Each agent provider signs in to the ElevenLabs MCP server once, with [`sign-in-audio-provider`](#sign-in-audio-provider), which opens a browser for OAuth. It runs the runtime that comes with the agent provider's SDK, so the Codex CLI and Claude Code do not have to be installed. Sign-in is keyed by server name and URL and applies to every workspace.
 
-- `codex`:
-
-  ```bash
-  codex -c mcp_servers.elevenlabs.url=https://api.elevenlabs.io/v1/mcp mcp login elevenlabs
-  ```
-
-  This modifies nothing in `~/.codex/config.toml`.
-
-- `claude`:
-
-  ```bash
-  claude mcp add --transport http elevenlabs https://api.elevenlabs.io/v1/mcp
-  claude mcp login elevenlabs
-  ```
-
-  Claude Code only signs in to servers registered in its settings.
+- `codex`: Modifies nothing in `~/.codex/config.toml`.
+- `claude`: Claude Code only signs in to servers registered in its settings, so the server is added there for `claude/` in the user's state directory.
 
 ## How calls reach ElevenLabs
 
 - Deterministic ElevenLabs calls (`create-elevenlabs-sfx`) invoke the MCP server through an agent provider's stored sign-in via `mcp_connection` in `audio_production.intelligence.interface` without running an AI model. Because neither SDK documents this connection path, the `codex` and `claude` extras pin `openai-codex` and `claude-agent-sdk` to exact versions.
 - When an agent runs, Audio Production replaces any `elevenlabs` MCP server in the user's settings with its managed configuration and hides all ElevenLabs MCP tools from the agent so sound generation always goes through `create-elevenlabs-sfx`.
-- A run waits up to one minute for the MCP server to connect before sending its first message. Missing sign-in fails with reason `mcp-not-signed-in` (including the sign-in commands); a connection timeout fails with `mcp-not-connected`.
+- A run waits up to one minute for the MCP server to connect before sending its first message. Missing sign-in fails with reason `mcp-not-signed-in` (including the sign-in command); a connection timeout fails with `mcp-not-connected`.
 - Because Claude Code only hides tools at startup, the `claude` provider caches discovered server tool names in `claude/mcp-tools.json` in the user's state directory and restarts once if the server advertises new tools. See [Storage](../06-storage.md#user-state-directory).
 
 ## Python API
@@ -58,11 +44,15 @@ In `audio_production.lib`:
 ```python
 def list_agent_providers() -> AgentProviders: ...
 def list_audio_providers() -> AudioProviders: ...
+def sign_in_audio_provider(
+    agent_provider: AgentProvider | None = None, audio_provider: AudioProvider = "elevenlabs"
+) -> AgentProvider: ...
 def list_intelligence_models() -> IntelligenceModels: ...
 ```
 
 - `list_agent_providers` starts each installed runtime and returns `AgentProviders` (`agent_providers` with `agent_provider`, `installed`, `signed_in`, `signed_in_with`, `problem`). Never exposes account email addresses. Has `describe()`.
-- `list_audio_providers` connects to each audio provider's MCP server per installed agent provider and returns `AudioProviders` (`audio_providers` with `audio_provider`, `mcp_server`, and per-provider `signed_in`, `sign_in` commands, `problem`). Has `describe()`.
+- `list_audio_providers` connects to each audio provider's MCP server per installed agent provider and returns `AudioProviders` (`audio_providers` with `audio_provider`, `mcp_server`, and per-provider `signed_in`, `sign_in` command, `problem`). Has `describe()`.
+- `sign_in_audio_provider` signs an agent provider in, in the process's terminal and the user's browser, and returns which one it was. `agent_provider` defaults to the first installed one. Raises `AudioProductionError` with reason `mcp-not-signed-in` when it was not signed in.
 - `list_intelligence_models` returns `IntelligenceModels` (`models` with `agent_provider`, `id`, `label`, `reasoning_efforts`, `hearing`; `default` choice; and `default_reasoning_efforts`). Has `describe()`.
 
 ## CLI
@@ -79,10 +69,18 @@ audio-production list-agent-providers [--json]
 
 ### `list-audio-providers`
 
-Reports ElevenLabs MCP server sign-in status for each agent provider and prints sign-in commands when needed.
+Reports ElevenLabs MCP server sign-in status for each agent provider and prints the sign-in command when needed.
 
 ```bash
 audio-production list-audio-providers [--json]
+```
+
+### `sign-in-audio-provider`
+
+Signs an agent provider in to ElevenLabs in a browser. Exits `1` when it was not signed in.
+
+```bash
+audio-production sign-in-audio-provider [--agent-provider codex|claude] [--audio-provider elevenlabs]
 ```
 
 ### `list-intelligence-models`

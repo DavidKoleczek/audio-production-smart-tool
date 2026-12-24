@@ -4,7 +4,13 @@ them."""
 from concurrent.futures import ThreadPoolExecutor
 from itertools import product
 
-from audio_production.intelligence.interface import mcp_sign_in, mcp_signed_in, resolve_agent_provider
+from audio_production.intelligence.interface import (
+    mcp_sign_in,
+    mcp_signed_in,
+    not_signed_in,
+    resolve_agent_provider,
+    sign_in_to_mcp,
+)
 from audio_production.intelligence.schemas import McpServer
 from audio_production.schemas import (
     AGENT_PROVIDERS,
@@ -27,7 +33,7 @@ def list_audio_providers() -> AudioProviders:
     # Each agent provider's runtime is started and connects to the server to ask, which takes a few seconds, so they
     # are all asked at once.
     with ThreadPoolExecutor(len(pairs)) as pool:
-        answers = dict(zip(pairs, pool.map(lambda pair: sign_in(*pair), pairs), strict=True))
+        answers = dict(zip(pairs, pool.map(lambda pair: signed_in(*pair), pairs), strict=True))
     return AudioProviders(
         audio_providers=[
             AudioProviderStatus(
@@ -40,13 +46,22 @@ def list_audio_providers() -> AudioProviders:
     )
 
 
-def sign_in(audio_provider: AudioProvider, agent_provider: AgentProvider) -> AudioProviderSignIn:
-    """Whether the agent provider is signed in to the audio provider's MCP server, and the commands that sign it in."""
+def sign_in_audio_provider(audio_provider: AudioProvider, agent_provider: AgentProvider | None) -> AgentProvider:
+    """Sign the agent provider in to the audio provider's MCP server, and return which agent provider it was."""
+    provider, server = resolve_agent_provider(agent_provider), MCP_SERVERS[audio_provider]
+    sign_in_to_mcp(provider, server)
+    if not mcp_signed_in(provider, server):
+        raise not_signed_in(provider, server)
+    return provider
+
+
+def signed_in(audio_provider: AudioProvider, agent_provider: AgentProvider) -> AudioProviderSignIn:
+    """Whether the agent provider is signed in to the audio provider's MCP server, and the command that signs it in."""
     server = MCP_SERVERS[audio_provider]
-    commands = mcp_sign_in(agent_provider, server)
+    command = mcp_sign_in(agent_provider, server)
     try:
         resolve_agent_provider(agent_provider)
-        signed_in = mcp_signed_in(agent_provider, server)
+        found = mcp_signed_in(agent_provider, server)
     except AudioProductionError as error:
-        return AudioProviderSignIn(agent_provider=agent_provider, signed_in=False, sign_in=commands, problem=str(error))
-    return AudioProviderSignIn(agent_provider=agent_provider, signed_in=signed_in, sign_in=commands, problem=None)
+        return AudioProviderSignIn(agent_provider=agent_provider, signed_in=False, sign_in=command, problem=str(error))
+    return AudioProviderSignIn(agent_provider=agent_provider, signed_in=found, sign_in=command, problem=None)

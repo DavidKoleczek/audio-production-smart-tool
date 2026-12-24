@@ -4,7 +4,12 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { LoadingMark } from "@/components/ui/loading-mark";
 import { Notice } from "@/components/ui/notice";
-import type { AudioProviderSignIn } from "@/connection/api";
+import {
+  signInAudioProvider,
+  type AgentProviderStatus,
+  type AudioProviderSignIn,
+} from "@/connection/api";
+import { describe } from "@/connection/errors";
 import { useActivity } from "@/features/chat/activity";
 import {
   checkProviders,
@@ -13,6 +18,10 @@ import {
   useStanding,
 } from "@/features/chat/agents";
 import { ElevenLabsLink } from "@/features/chat/ElevenLabsLink";
+import {
+  addAgentProvider,
+  useWindowsApp,
+} from "@/features/windows-app/windows-app";
 import { countLabel } from "@/lib/format";
 import { timeOfDay } from "@/lib/time";
 import { copyText } from "@/lib/utils";
@@ -48,31 +57,90 @@ function Command({ command }: { command: string }) {
 }
 
 /**
- * What keeps an agent provider's agents from making sounds in ElevenLabs, and the commands that sign it in. The
- * commands open a browser, so the person runs them in a terminal.
+ * What keeps an agent provider's agents from making sounds in ElevenLabs, and what signs it in: a button where the
+ * Windows app runs the server, and elsewhere the command, which the person runs in a terminal.
  */
 export function SignIn({
   signIn,
   then,
 }: {
   signIn: AudioProviderSignIn;
-  /** What to do once they have run, as in "send again". */
+  /** What to do once it has run, as in "send again". */
   then: string;
 }) {
+  const { app } = useWindowsApp();
+  const [signing, setSigning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const name = providerLabel(signIn.agent_provider);
   if (signIn.problem !== null) {
     return <Notice title={`${name} cannot run.`}>{signIn.problem}</Notice>;
   }
+  if (app) {
+    const start = async () => {
+      setError(null);
+      setSigning(true);
+      try {
+        await signInAudioProvider(signIn.agent_provider);
+        await checkProviders(true);
+      } catch (cause) {
+        setError(describe(cause));
+      }
+      setSigning(false);
+    };
+    return (
+      <Notice title={`${name} is not signed in to ElevenLabs.`}>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={signing}
+          onClick={() => void start()}
+          className="mt-1.5 flex"
+        >
+          {signing ? "Signing in..." : "Sign in"}
+        </Button>
+        {error && <p className="mt-1.5">{error}</p>}
+      </Notice>
+    );
+  }
   return (
     <Notice title={`${name} is not signed in to ElevenLabs.`}>
-      Run {signIn.sign_in.length === 1 ? "this" : "these, in order,"} in a
-      terminal, then {then}.
-      <div className="mt-1.5 flex flex-col gap-1">
-        {signIn.sign_in.map((command) => (
-          <Command key={command} command={command} />
-        ))}
+      Run this in a terminal, then {then}.
+      <div className="mt-1.5">
+        <Command command={signIn.sign_in} />
       </div>
     </Notice>
+  );
+}
+
+/** Installs an agent provider the tool lacks, which only the Windows app can. */
+function InstallProvider({
+  provider,
+}: {
+  provider: AgentProviderStatus["agent_provider"];
+}) {
+  const { app, installing } = useWindowsApp();
+  const [error, setError] = useState<string | null>(null);
+  if (!app) {
+    return null;
+  }
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={installing !== null}
+        onClick={() => {
+          setError(null);
+          addAgentProvider(provider).catch((cause: unknown) =>
+            setError(describe(cause)),
+          );
+        }}
+        className="self-start"
+      >
+        {installing === provider ? "Installing..." : "Install"}
+      </Button>
+      {error && <Notice>{error}</Notice>}
+    </>
   );
 }
 
@@ -83,6 +151,9 @@ export function SignIn({
 export function Setup() {
   const { read, flow, credits } = useActivity();
   const { agents, audio, checking, error } = useStanding();
+  const { app } = useWindowsApp();
+  // How to install one by hand is not for the person whose Windows app installs it.
+  const byApp = (status: AgentProviderStatus) => app && !status.installed;
   return (
     <>
       {read && (
@@ -161,7 +232,10 @@ export function Setup() {
                       ", and to ElevenLabs"}
                   </span>
                 </p>
-                {!status.signed_in && status.problem && (
+                {!status.installed && (
+                  <InstallProvider provider={status.agent_provider} />
+                )}
+                {!status.signed_in && status.problem && !byApp(status) && (
                   <p className="wrap-break-word text-ink-muted">
                     {status.problem}
                   </p>

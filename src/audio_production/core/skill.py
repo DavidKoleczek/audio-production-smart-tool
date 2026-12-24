@@ -171,6 +171,12 @@ CAPABILITIES = (
         skill="capabilities/audio_providers/skills/skill_list_audio_providers.md",
     ),
     Capability(
+        "sign-in-audio-provider",
+        "Sign an agent provider in to a service agents make audio with, in the user's terminal and browser.",
+        model_backed=False,
+        skill="capabilities/audio_providers/skills/skill_sign_in_audio_provider.md",
+    ),
+    Capability(
         "app",
         "Serve the app in a browser page on this machine.",
         model_backed=False,

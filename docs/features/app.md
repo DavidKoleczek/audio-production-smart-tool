@@ -6,8 +6,9 @@ The Audio Production app provides a workspace file explorer, multi-file waveform
 
 - Browser host (`audio-production app` or `app_server().open()`): Serves a browser page on `127.0.0.1` (choosing a free port if none is given) that talks to the server at `/mcp` and embeds the view inside a sandbox proxy on a second port, providing a separate origin as required by the MCP Apps specification.
 - MCP App over stdio (`audio-production mcp` or `run_stdio()`): Exposes the MCP server on stdin/stdout for MCP clients. Hosts that render MCP Apps display the view inline; other hosts can call the `open_app` tool to launch the browser host and receive its URL.
+- Windows app: Serves the browser host from the tray. See [Windows app](../07-windows-app.md).
 - Multiple transports can share one `AppServer` instance and state.
-- If the server temporarily disconnects, the browser view stays open, preserves unsaved UI edits, and resumes syncing once the server answers on the same port again.
+- If the server temporarily disconnects, the browser view stays open, preserves unsaved UI edits, and resumes syncing once the server answers on the same port again. It loads again when the server that answers is another version of the tool.
 
 ## Workspaces in the app
 
@@ -35,7 +36,7 @@ The Audio Production app provides a workspace file explorer, multi-file waveform
 
 ## Recording and hotkeys
 
-- The app records computer audio or a chosen microphone directly. Recordings started in the app continue across workspace switches and stop and save when `AppServer.close()` runs.
+- The app records computer audio or a chosen microphone directly. Recordings started in the app continue across workspace switches and stop and save when `AppServer.close()` runs, or when the server's process ends in any other way.
 - On Windows, global hotkeys start and stop recordings even when another program is in focus, active from `AppServer.open()` until `AppServer.close()`:
   - Record computer: `Ctrl+Alt+F8` (default)
   - Record microphone: `Ctrl+Alt+F9` (default)
@@ -70,10 +71,11 @@ class AppServer:
     workspace: Path | None
 
     def open(self, port: int | None = None) -> App: ...
+    def wait(self, tell: Callable[[str], None]) -> None: ...
     def close(self) -> None: ...
 ```
 
-- `app_server` returns an `AppServer` whose `server` is a low-level MCP SDK `Server`. When `workspace` is omitted, it defaults to the last opened workspace that still exists, or `None` until picked in the app. `open(port)` starts the browser host and sandbox proxy on `127.0.0.1` (choosing a free port when `port` is `None`) in daemon threads, or returns the already-open `App` with `App.url`; raises `AudioProductionError` if `port` is in use. `close()` stops serving, ends and saves active app recordings, and releases Windows hotkeys.
+- `app_server` returns an `AppServer` whose `server` is a low-level MCP SDK `Server`. When `workspace` is omitted, it defaults to the last opened workspace that still exists, or `None` until picked in the app. `open(port)` starts the browser host and sandbox proxy on `127.0.0.1` (choosing a free port when `port` is `None`) in daemon threads, or returns the already-open `App` with `App.url`; raises `AudioProductionError` if `port` is in use. `wait(tell)` returns once the Windows app that started the process has it end, and does not return when anything else started it. `close()` stops serving, ends and saves active app recordings, and releases Windows hotkeys.
 - `app_view` returns the compiled HTML for the `ui://audio-production/app` MCP App resource. Raises `AudioProductionError` naming the build command if the view is not compiled.
 
 In `audio_production.adapters.mcp`:

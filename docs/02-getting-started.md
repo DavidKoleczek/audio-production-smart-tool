@@ -14,6 +14,8 @@ ffmpeg is bundled with the package. Recording, playback, and file management nee
 
 ## Install
 
+On Windows, the [Windows app](07-windows-app.md) installs everything below.
+
 1. Install the CLI with the agent provider extras you want (`all`, `codex`, or `claude`), or with no extra for deterministic features only:
 
    ```bash
@@ -40,13 +42,17 @@ ffmpeg is bundled with the package. Recording, playback, and file management nee
    audio-production list-agent-providers
    ```
 
-1. Check ElevenLabs sign-in status and print the sign-in commands for each agent provider:
+1. Check which agent providers are signed in to ElevenLabs:
 
    ```bash
    audio-production list-audio-providers
    ```
 
-1. Run the printed sign-in commands in a terminal. Each opens a browser once and stores the sign-in globally for every workspace. See [Providers](features/providers.md) for the exact commands and how provider selection works.
+1. Sign one in. It opens a browser once, and the sign-in holds in every workspace. See [Providers](features/providers.md) for how provider selection works.
+
+   ```bash
+   audio-production sign-in-audio-provider --agent-provider codex
+   ```
 
 ## Open the app
 

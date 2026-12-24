@@ -1,6 +1,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/client";
 
 import type {
+  AgentProviderArguments,
   AgentProviders,
   AppAudio,
   AppHotkeys,
@@ -13,6 +14,7 @@ import type {
   AudioProviders,
   AudioView,
   CreateSfxArguments,
+  InstallSkillArguments,
   IntelligenceModels,
   ProduceSfxArguments,
   RecordAudioArguments,
@@ -24,7 +26,9 @@ import type {
   SentReference,
   SfxActivity,
   SfxModels,
+  SkillAgents,
   ViewTools,
+  WindowsApp,
 } from "@/connection/api.gen";
 import { app } from "@/connection/app";
 import { AppError } from "@/connection/errors";
@@ -47,6 +51,8 @@ const DIALOG_TIMEOUT_MS = 3_600_000;
 const FILES_TIMEOUT_MS = 600_000;
 // Asking an agent provider's runtime something starts it first, and so does starting a run.
 const RUNTIME_TIMEOUT_MS = 120_000;
+// Listing the agents a skill can be installed for gets the skills CLI ready first, which can mean downloading Node.
+const SKILL_TIMEOUT_MS = 340_000;
 // Making a sound starts a runtime, waits its turn on the flow, and then waits for the takes.
 const SOUND_TIMEOUT_MS = 300_000;
 
@@ -517,4 +523,59 @@ export function listAgentProviders(): Promise<AgentProviders> {
 /** Each audio provider, and whether each agent provider is signed in to it. */
 export function listAudioProviders(): Promise<AudioProviders> {
   return callOnceAnswered("list_audio_providers", {}, RUNTIME_TIMEOUT_MS);
+}
+
+/** Sign an agent provider in to ElevenLabs in a terminal window and the browser, and return once it is. */
+export async function signInAudioProvider(
+  agentProvider: AgentProviderArguments["agent_provider"],
+): Promise<void> {
+  await callTool(
+    "sign_in_audio_provider",
+    { agent_provider: agentProvider },
+    DIALOG_TIMEOUT_MS,
+  );
+}
+
+/** What the Windows app is like; null when it is not what started the server. */
+export async function readWindowsApp(): Promise<WindowsApp | null> {
+  return (await callTool("read_windows_app", {})).windows_app;
+}
+
+export function changeWindowsApp(
+  changes: ViewTools["change_windows_app"]["arguments"],
+): Promise<WindowsApp> {
+  return callTool("change_windows_app", changes);
+}
+
+/** Have the Windows app look for a newer version. */
+export function checkForUpdate(): Promise<WindowsApp> {
+  return callTool("check_for_update", {});
+}
+
+/** Have the Windows app install the newer version, which ends the server. */
+export function installUpdate(): Promise<WindowsApp> {
+  return callTool("install_update", {});
+}
+
+/** Have the Windows app install the tool again with an agent provider it lacks, which ends the server. */
+export function installAgentProvider(
+  agentProvider: AgentProviderArguments["agent_provider"],
+): Promise<WindowsApp> {
+  return callTool("install_agent_provider", { agent_provider: agentProvider });
+}
+
+/** The agents the Agent Skill can be installed for. */
+export function listSkillAgents(): Promise<SkillAgents> {
+  return callTool("list_skill_agents", {}, SKILL_TIMEOUT_MS);
+}
+
+export function installSkill(
+  agents: string[],
+  mode: InstallSkillArguments["mode"],
+): Promise<WindowsApp> {
+  return callTool("install_skill", { agents, mode }, SKILL_TIMEOUT_MS);
+}
+
+export function removeSkill(): Promise<WindowsApp> {
+  return callTool("remove_skill", {}, SKILL_TIMEOUT_MS);
 }

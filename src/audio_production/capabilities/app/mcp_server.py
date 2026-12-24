@@ -1,6 +1,7 @@
 """The app's MCP server: the tool that opens the app, the tools its view calls, and the view as an MCP App resource."""
 
 import asyncio
+from collections.abc import Callable
 import json
 from pathlib import Path
 import threading
@@ -29,7 +30,7 @@ from mcp.types import (
     TextResourceContents,
 )
 
-from audio_production.capabilities.app import uploads
+from audio_production.capabilities.app import uploads, windows_app
 from audio_production.capabilities.app.resources import clear_old_flacs, is_audio_resource, is_reference_resource
 from audio_production.capabilities.app.server import App, serve_app, view
 from audio_production.capabilities.app.showing import Showing
@@ -90,6 +91,19 @@ class AppServer:
         self.showing.hotkeys.start()
         self.showing.record()
         return app
+
+    def wait(self, tell: Callable[[str], None]) -> None:
+        """Return once whoever started this process has the app end, which only the Windows app does. `tell` prints a
+        line for it."""
+        if self.showing.windows_app is None:
+            while True:
+                time.sleep(1)
+        windows_app.follow(
+            windows_app.take_commands(),
+            self.showing.recordings.any_going,
+            lambda: self.showing.press("stop_recording"),
+            tell,
+        )
 
     def close(self) -> None:
         """Let go of the hotkeys, end and save the recordings going, and stop serving the browser host page, if it was

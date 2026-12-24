@@ -16,7 +16,7 @@ from mcp.types import Tool
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from audio_production.capabilities.app import references as app_references
-from audio_production.capabilities.app import uploads
+from audio_production.capabilities.app import uploads, windows_app
 from audio_production.capabilities.app.settings import (
     read_app_settings,
     read_app_state,
@@ -57,6 +57,9 @@ from audio_production.schemas import (
     SfxCreated,
     SfxModel,
     SfxParameters,
+    SkillAgents,
+    SkillMode,
+    WindowsApp,
 )
 
 CHOOSE_WORKSPACE_TITLE = "Choose a workspace, your project's top-level folder"
@@ -69,6 +72,8 @@ AUDIO_INSTEAD = "bring the audio in with `audio-production import-audio` instead
 CHOOSE_REFERENCES_TITLE = "Choose files for the agent to work from"
 PIN_FOLDER_TITLE = "Choose a folder to attach files from"
 REFERENCES_INSTEAD = "drop the files on the chat instead"
+# What the tools for the Windows app say of themselves, which only it can answer.
+FOR_WINDOWS_APP = "Fails with reason `no-windows-app` unless the Windows app started this server."
 # Who a run's record says asked, for a request or a message from the chat.
 ORIGIN = "app"
 
@@ -244,6 +249,31 @@ class ForgetWorkspaceArguments(BaseModel):
 
 class NoResult(BaseModel):
     """What a tool that returns nothing returns."""
+
+
+class AgentProviderArguments(BaseModel):
+    agent_provider: AgentProvider
+
+
+class StartedBy(BaseModel):
+    """What started this server."""
+
+    windows_app: WindowsApp | None = Field(description="None when it was not the Windows app")
+
+
+class ChangeWindowsAppArguments(BaseModel):
+    start_at_sign_in: bool | None = Field(
+        default=None, description="Whether it starts when the person signs in to Windows; None to leave it"
+    )
+
+
+class InstallSkillArguments(BaseModel):
+    agents: list[str] = Field(
+        description="Ids from `list_skill_agents`; those that read the shared folder have it anyway"
+    )
+    mode: SkillMode = Field(
+        description="How an agent with a folder of its own gets it: a link to the shared copy, or a copy"
+    )
 
 
 class RecordAudioArguments(BaseModel):
@@ -652,6 +682,43 @@ def _list_audio_providers(showing: Showing, arguments: NoArguments) -> AudioProv
     return showing.chat.list_audio_providers()
 
 
+def _sign_in_audio_provider(showing: Showing, arguments: AgentProviderArguments) -> NoResult:
+    showing.chat.sign_in_in_window(arguments.agent_provider)
+    return NoResult()
+
+
+def _read_windows_app(showing: Showing, arguments: NoArguments) -> StartedBy:
+    return StartedBy(windows_app=windows_app.state(showing.windows_app))
+
+
+def _change_windows_app(showing: Showing, arguments: ChangeWindowsAppArguments) -> WindowsApp:
+    return windows_app.change(showing.windows_app, arguments.start_at_sign_in)
+
+
+def _check_for_update(showing: Showing, arguments: NoArguments) -> WindowsApp:
+    return windows_app.check_for_update(showing.windows_app)
+
+
+def _install_update(showing: Showing, arguments: NoArguments) -> WindowsApp:
+    return windows_app.install_update(showing.windows_app)
+
+
+def _install_agent_provider(showing: Showing, arguments: AgentProviderArguments) -> WindowsApp:
+    return windows_app.install_agent_provider(showing.windows_app, arguments.agent_provider)
+
+
+def _list_skill_agents(showing: Showing, arguments: NoArguments) -> SkillAgents:
+    return windows_app.list_agents(showing.windows_app)
+
+
+def _install_skill(showing: Showing, arguments: InstallSkillArguments) -> WindowsApp:
+    return windows_app.install_skill(showing.windows_app, arguments.agents, arguments.mode)
+
+
+def _remove_skill(showing: Showing, arguments: NoArguments) -> WindowsApp:
+    return windows_app.remove_skill(showing.windows_app)
+
+
 VIEW_TOOLS = (
     _in_workspace(
         name="list_audio",
@@ -990,9 +1057,85 @@ VIEW_TOOLS = (
     _anywhere(
         name="list_audio_providers",
         description="Each service the agents make audio with, and whether each agent provider is signed in to it, "
-        "with the commands that sign it in. Each installed agent provider connects to ask, which takes a few seconds.",
+        "with the command that signs it in. Each installed agent provider connects to ask, which takes a few seconds.",
         arguments=NoArguments,
         result=AudioProviders,
         handler=_list_audio_providers,
+    ),
+    _anywhere(
+        name="sign_in_audio_provider",
+        description="Sign an agent provider in to ElevenLabs, in a terminal window and the person's browser, and return "
+        "once it is. Only on Windows.",
+        arguments=AgentProviderArguments,
+        result=NoResult,
+        handler=_sign_in_audio_provider,
+    ),
+    _anywhere(
+        name="read_windows_app",
+        description="What the Windows app that started this server is like: its version, a newer one to update to, "
+        "whether it starts when the person signs in, and who its Agent Skill is installed for; null when the server "
+        "was started any other way.",
+        arguments=NoArguments,
+        result=StartedBy,
+        handler=_read_windows_app,
+    ),
+    _anywhere(
+        name="change_windows_app",
+        description="Change the settings given of the Windows app, leaving the others, and return what it is like "
+        f"after. {FOR_WINDOWS_APP}",
+        arguments=ChangeWindowsAppArguments,
+        result=WindowsApp,
+        handler=_change_windows_app,
+    ),
+    _anywhere(
+        name="check_for_update",
+        description="Have the Windows app look for a newer version now, and return what it is like after, with the "
+        f"version in `update`. {FOR_WINDOWS_APP}",
+        arguments=NoArguments,
+        result=WindowsApp,
+        handler=_check_for_update,
+    ),
+    _anywhere(
+        name="install_update",
+        description="Have the Windows app download the newer version and install it, which ends this server once it "
+        "has answered, and starts the new one on the same port when done. Refused while something is being recorded. "
+        f"{FOR_WINDOWS_APP}",
+        arguments=NoArguments,
+        result=WindowsApp,
+        handler=_install_update,
+    ),
+    _anywhere(
+        name="install_agent_provider",
+        description="Have the Windows app install the tool again with an agent provider it lacks, in a window of its "
+        "own that asks about anything running from the tool first, which ends this server once it has answered, and "
+        "starts it again on the same port when done. Refused while something is being recorded. "
+        f"{FOR_WINDOWS_APP}",
+        arguments=AgentProviderArguments,
+        result=WindowsApp,
+        handler=_install_agent_provider,
+    ),
+    _anywhere(
+        name="list_skill_agents",
+        description="The agents the Windows app's Agent Skill can be installed for, as the skills CLI lists them, with "
+        "those on this computer that have it. The first call gets the skills CLI ready, which can take minutes. "
+        f"{FOR_WINDOWS_APP}",
+        arguments=NoArguments,
+        result=SkillAgents,
+        handler=_list_skill_agents,
+    ),
+    _anywhere(
+        name="install_skill",
+        description="Have the Windows app install its Agent Skill in the shared folder and for these agents, and take "
+        f"it from the others. {FOR_WINDOWS_APP}",
+        arguments=InstallSkillArguments,
+        result=WindowsApp,
+        handler=_install_skill,
+    ),
+    _anywhere(
+        name="remove_skill",
+        description=f"Have the Windows app remove its Agent Skill from every agent. {FOR_WINDOWS_APP}",
+        arguments=NoArguments,
+        result=WindowsApp,
+        handler=_remove_skill,
     ),
 )

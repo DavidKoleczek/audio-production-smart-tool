@@ -452,7 +452,10 @@ async def test_the_chat_starts_agents_in_the_app_s_workspace_follows_what_they_m
                 mcp_server=str(ELEVENLABS.url),
                 agent_providers=[
                     AudioProviderSignIn(
-                        agent_provider="codex", signed_in=False, sign_in=["codex mcp login"], problem=None
+                        agent_provider="codex",
+                        signed_in=False,
+                        sign_in="audio-production sign-in-audio-provider",
+                        problem=None,
                     )
                 ],
             )

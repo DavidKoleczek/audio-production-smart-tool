@@ -15,6 +15,7 @@ from audio_production.capabilities.app.references import offered
 from audio_production.capabilities.app.resources import read_audio_resource, read_reference_resource
 from audio_production.capabilities.app.settings import read_app_settings
 from audio_production.capabilities.app.tabs import show_recording
+from audio_production.capabilities.app.windows_app import WindowsAppAddress
 from audio_production.capabilities.app.workspaces import (
     forget_workspace,
     last_workspace,
@@ -22,6 +23,7 @@ from audio_production.capabilities.app.workspaces import (
     record_workspace,
 )
 from audio_production.schemas import (
+    AgentProvider,
     AgentProviders,
     AppWorkspaces,
     AudioImports,
@@ -56,7 +58,8 @@ class Shown(NamedTuple):
 @dataclass(frozen=True)
 class Chat:
     """The capabilities the app's chat works with: those that start, talk to, stop, name, and read the agents that
-    make sound effects, the one that makes a sound with no agent, and those that list what the agents run on."""
+    make sound effects, the one that makes a sound with no agent, those that list what the agents run on, and the one
+    that signs an agent provider in to ElevenLabs."""
 
     produce_sfx: Callable[..., Awaitable[Run]]
     create_elevenlabs_sfx: Callable[..., Coroutine[Any, Any, SfxCreated]]
@@ -68,6 +71,7 @@ class Chat:
     list_intelligence_models: Callable[[], IntelligenceModels]
     list_agent_providers: Callable[[], AgentProviders]
     list_audio_providers: Callable[[], AudioProviders]
+    sign_in_in_window: Callable[[AgentProvider], None]
 
 
 @dataclass(frozen=True)
@@ -105,6 +109,7 @@ class Showing:
         recordings: Recordings,
         settings_path: Path,
         workspaces_path: Path,
+        windows_app: WindowsAppAddress | None,
     ) -> None:
         # None until one is picked, when none was given and none opened before is still a folder.
         self.workspace = resolve_workspace(workspace) if workspace is not None else last_workspace(workspaces_path)
@@ -115,6 +120,8 @@ class Showing:
         self.recordings = recordings
         self.settings_path = settings_path
         self.workspaces_path = workspaces_path
+        # Where the Windows app that started this process listens; None when something else started it.
+        self.windows_app = windows_app
         self.hotkeys = RecordingHotkeys(self.press, settings_path)
         self._list = list_audio
         # The last listing the view was given, which the files it then reads are checked against while the app shows

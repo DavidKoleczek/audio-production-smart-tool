@@ -9,7 +9,9 @@ from audio_production.capabilities.app import references as app_references
 from audio_production.capabilities.app import server as app_module
 from audio_production.capabilities.app import settings as app_settings
 from audio_production.capabilities.app import showing as app_showing
+from audio_production.capabilities.app import sign_in as app_sign_in
 from audio_production.capabilities.app import tabs as app_tabs
+from audio_production.capabilities.app import windows_app as app_windows_app
 from audio_production.capabilities.app import workspaces as app_workspaces
 from audio_production.capabilities.app.mcp_server import AppServer
 from audio_production.capabilities.audio_providers import audio_providers
@@ -42,6 +44,7 @@ from audio_production.schemas import (
     AudioImports,
     AudioListing,
     AudioMove,
+    AudioProvider,
     AudioProviders,
     AudioRelinking,
     AudioView,
@@ -323,6 +326,10 @@ def app_server(workspace: Path | None = None) -> AppServer:
     `app-workspaces.json` beside it. What they last picked for a workspace's audio, and for a request from the chat,
     is kept in `app/app.json` in its data directory.
 
+    When the Windows app started this process, the view also shows and changes what it keeps, its updates, and its
+    Agent Skill, through it. Where it listens is taken out of this process's environment here, so nothing the app
+    starts, such as a run's agent, can reach it. `AppServer.wait` returns once it has the app end.
+
     Args:
         workspace: The top-level directory of the user's project, whose `.audio-production` holds the audio the app
             shows. When omitted, the one opened last that is still a folder, or none until one is picked in the app.
@@ -355,10 +362,12 @@ def app_server(workspace: Path | None = None) -> AppServer:
             list_intelligence_models,
             list_agent_providers,
             list_audio_providers,
+            app_sign_in.sign_in_in_window,
         ),
         app_recordings.Recordings(record_audio, list_recording_devices, save_track),
         app_settings.settings_path(),
         app_workspaces.workspaces_path(),
+        app_windows_app.take_address(),
     )
     return app_server_module.AppServer(skill_module.DISTRIBUTION, version(), showing)
 
@@ -442,11 +451,33 @@ def list_audio_providers() -> AudioProviders:
     signed in to it.
 
     An agent reaches an audio provider only through its MCP server, and each agent provider signs in to that once,
-    with the commands given, which a person runs in a terminal since they open a browser. The sign-in holds in every
-    workspace. Each installed agent provider's runtime is started and connects to the server to ask, so the answer is
+    with `sign_in_audio_provider`, which a person runs since it opens a browser. The sign-in holds in every workspace.
+    Each installed agent provider's runtime is started and connects to the server to ask, so the answer is
     the one a run gets. That takes a few seconds. `AudioProviders.describe` gives it as text.
     """
     return audio_providers.list_audio_providers()
+
+
+def sign_in_audio_provider(
+    agent_provider: AgentProvider | None = None, audio_provider: AudioProvider = "elevenlabs"
+) -> AgentProvider:
+    """Sign an agent provider in to a service the tool's agents make audio with, once for every workspace.
+
+    The agent provider's own runtime signs in, in this process's terminal and the person's browser, so nothing else has
+    to be installed, and this returns once they are done there.
+
+    Args:
+        agent_provider: The agent provider to sign in, the first installed one in `AGENT_PROVIDERS` order when None.
+        audio_provider: The service to sign in to.
+
+    Returns:
+        The agent provider that was signed in.
+
+    Raises:
+        AudioProductionError: The agent provider is not installed, or was not signed in, with reason
+            `mcp-not-signed-in`.
+    """
+    return audio_providers.sign_in_audio_provider(audio_provider, agent_provider)
 
 
 async def produce_sfx(

@@ -209,7 +209,7 @@ class AudioProviderSignIn(BaseModel):
 
     agent_provider: AgentProvider
     signed_in: bool
-    sign_in: list[str] = Field(description="The commands that sign it in, run once in a terminal, in order")
+    sign_in: str = Field(description="The command that signs it in, run once in a terminal")
     problem: str | None = Field(
         description="What kept the agent provider from being asked, such as it not being installed; None when it was"
     )
@@ -235,13 +235,12 @@ class AudioProviders(BaseModel):
         for provider in self.audio_providers:
             lines.append(f"- {provider.audio_provider}: MCP server {provider.mcp_server}")
             for status in provider.agent_providers:
-                commands = ", then ".join(f"`{command}`" for command in status.sign_in)
                 if status.problem is not None:
                     standing = f"not asked. {status.problem}"
                 elif status.signed_in:
                     standing = "signed in"
                 else:
-                    standing = f"not signed in. Sign in with {commands}"
+                    standing = f"not signed in. Sign in with `{status.sign_in}`"
                 lines.append(f"  - {status.agent_provider}: {standing}")
         return "\n".join(lines)
 
@@ -606,6 +605,50 @@ class SfxActivity(BaseModel):
 
 # endregion
 
+
+# region: Windows app
+
+# How an agent with a skills folder of its own gets the Agent Skill: a link to the shared copy, or a copy of its own.
+SkillMode = Literal["symlink", "copy"]
+
+
+class InstalledSkill(BaseModel):
+    """The Windows app's Agent Skill, where it is installed."""
+
+    agents: list[str] = Field(description="The agents it is for, as the skills CLI names them")
+    mode: SkillMode
+
+
+class WindowsApp(BaseModel):
+    """What the Windows app that started the app's server is like now."""
+
+    version: str
+    update: str | None = Field(description="The newer version there is to update to; None when there is none")
+    updating: bool
+    start_at_sign_in: bool = Field(description="Whether it starts when the person signs in to Windows")
+    skill: InstalledSkill | None = Field(default=None, description="None when the Agent Skill is not installed")
+
+
+class SkillAgent(BaseModel):
+    """An agent the skills CLI knows, which the Windows app's Agent Skill can be installed for."""
+
+    id: str
+    name: str
+    folder: str = Field(description="Where it reads its skills from")
+    shares: bool = Field(description="Whether it reads the shared folder, which always has the skill")
+    detected: bool = Field(description="Whether it is on this computer")
+
+
+class SkillAgents(BaseModel):
+    """The agents, as the skills CLI lists them."""
+
+    home: str = Field(description="The person's folder, which the agents' folders are in")
+    shared: str = Field(description="The shared folder")
+    agents: list[SkillAgent]
+    installed: list[str] = Field(description="The ids of the agents on this computer that have the skill")
+
+
+# endregion
 
 # region: App
 

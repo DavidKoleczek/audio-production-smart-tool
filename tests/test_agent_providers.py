@@ -2,7 +2,11 @@
 needs no sign-in and starts no runtime."""
 
 from importlib.machinery import ModuleSpec
+from pathlib import Path
+import subprocess
+from typing import Any
 
+from codex_cli_bin import bundled_codex_path
 import pytest
 from typer.testing import CliRunner
 
@@ -27,7 +31,7 @@ from audio_production.schemas import (
 from audio_production.shared.elevenlabs import ELEVENLABS
 
 runner = CliRunner()
-CODEX_SIGN_IN = f"codex -c mcp_servers.elevenlabs.url={ELEVENLABS.url} mcp login elevenlabs"
+SIGN_IN = "audio-production sign-in-audio-provider --audio-provider elevenlabs --agent-provider"
 HEARS = IntelligenceModel(
     agent_provider="codex", id="hears-1", label="Hears 1", reasoning_efforts=["low", "max"], hearing=True
 )
@@ -115,19 +119,49 @@ def test_each_audio_provider_says_which_agent_providers_are_signed_in_to_it_and_
 
     first, *under = listed.stdout.splitlines()
     assert first == f"- elevenlabs: MCP server {ELEVENLABS.url}"
-    assert set(under) == {f"  - codex: not signed in. Sign in with `{CODEX_SIGN_IN}`", "  - claude: signed in"}
+    assert set(under) == {f"  - codex: not signed in. Sign in with `{SIGN_IN} codex`", "  - claude: signed in"}
     assert (elevenlabs.audio_provider, elevenlabs.mcp_server) == ("elevenlabs", ELEVENLABS.url)
     by_name = {status.agent_provider: status for status in elevenlabs.agent_providers}
     codex, claude = by_name["codex"], by_name["claude"]
-    assert codex == AudioProviderSignIn(agent_provider="codex", signed_in=False, sign_in=[CODEX_SIGN_IN], problem=None)
-    assert claude.sign_in == [
-        f"claude mcp add --transport http elevenlabs {ELEVENLABS.url}",
-        "claude mcp login elevenlabs",
-    ]
+    assert codex == AudioProviderSignIn(
+        agent_provider="codex", signed_in=False, sign_in=f"{SIGN_IN} codex", problem=None
+    )
+    assert claude.sign_in == f"{SIGN_IN} claude"
     assert (claude.signed_in, claude.problem is not None) == (False, True)
     assert "[claude]" in str(claude.problem)
     assert as_json.audio_providers == [elevenlabs]
     assert "\n  - claude: not asked. The claude agent provider is not" in as_json.describe()
+
+
+def test_an_agent_provider_signs_in_to_elevenlabs_with_the_runtime_its_sdk_comes_with(
+    signed_in: dict[AgentProvider, tuple[str | None, bool]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran: list[list[str]] = []
+    signs_in = True
+
+    def run(command: list[Any], **options: Any) -> None:
+        ran.append([str(part) for part in command])
+        if "login" in command and signs_in:
+            signed_in["claude" if "claude" in Path(command[0]).name else "codex"] = (None, True)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    codex = runner.invoke(app, ["sign-in-audio-provider"])
+    claude = runner.invoke(app, ["sign-in-audio-provider", "--agent-provider", "claude"])
+    signed_in["claude"], signs_in = (None, False), False
+    with pytest.raises(AudioProductionError) as left:
+        lib.sign_in_audio_provider(agent_provider="claude")
+
+    codex_login, claude_add, claude_login, *_ = ran
+    assert (codex.stdout, claude.stdout) == (
+        "codex is signed in to elevenlabs.\n",
+        "claude is signed in to elevenlabs.\n",
+    )
+    assert codex_login[0] == str(bundled_codex_path())
+    assert f"mcp_servers.elevenlabs.url={ELEVENLABS.url}" in codex_login
+    assert codex_login[-3:] == ["mcp", "login", "elevenlabs"]
+    assert claude_add[1:] == ["mcp", "add", "--transport", "http", "elevenlabs", ELEVENLABS.url]
+    assert (claude_login[0], claude_login[1:]) == (claude_add[0], ["mcp", "login", "elevenlabs"])
+    assert (left.value.reason, f"`{SIGN_IN} claude`" in str(left.value)) == ("mcp-not-signed-in", True)
 
 
 @pytest.mark.usefixtures("models")

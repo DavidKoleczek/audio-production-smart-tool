@@ -43,6 +43,7 @@ Files:
 
 - `app-settings.json`: Global app settings shared across workspaces (theme, pane layouts, sort orders, resized dialog dimensions, selected microphone, and Windows global hotkeys).
 - `app-workspaces.json`: Up to 20 most recently opened workspaces (newest first), shared across app instances.
+- `windows-app.json`: The [Windows app](07-windows-app.md)'s port, and the first workspace until it is opened.
 
 ## User state directory
 

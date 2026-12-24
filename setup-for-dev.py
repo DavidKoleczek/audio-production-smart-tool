@@ -12,6 +12,7 @@ import shlex
 import shutil
 import subprocess
 import time
+import tomllib
 import urllib.error
 import urllib.request
 
@@ -28,6 +29,17 @@ REFERENCES = [
     "https://github.com/modelcontextprotocol/python-sdk",
     "https://github.com/modelcontextprotocol/ext-apps",
 ]
+WINDOWS_LOCK = Path(__file__).parent / "windows" / "Cargo.lock"
+# Crates the Windows app is built on. Each is cloned at the version `windows/Cargo.lock` has
+CRATE_REFERENCES = {
+    "tao": "https://github.com/tauri-apps/tao",
+    "tray-icon": "https://github.com/tauri-apps/tray-icon",
+    "wry": "https://github.com/tauri-apps/wry",
+}
+# How these repositories tag a release.
+CRATE_TAG = "{crate}-v{version}"
+# A tag is checked out with no branch, which git otherwise explains at length.
+QUIET_GIT = ["git", "-c", "advice.detachedHead=false"]
 # ElevenLabs' repositories are kept together under `reference/elevenlabs/`, beside the mirror of its documentation.
 ELEVENLABS_ROOT = REFERENCE_ROOT / "elevenlabs"
 ELEVENLABS_REFERENCES = [
@@ -68,7 +80,10 @@ AGENT_SKILLS_ROOT = REFERENCE_ROOT / "agent-skills"
 AGENT_SKILLS_REFERENCES = [
     "https://github.com/agentskills/agentskills",
     "https://github.com/anthropics/skills",
+    "https://github.com/vercel-labs/skills",
 ]
+# The directory of a clone whose repository has the name of another beside it.
+CLONE_NAMES = {"https://github.com/vercel-labs/skills": "skills-cli"}
 AGENT_SKILLS_PAGES = {
     "anthropic/best-practices.md": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices.md",
     "anthropic/overview.md": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview.md",
@@ -107,6 +122,12 @@ AGENT_SKILLS_README = """# Agent Skills reference
 - [Testing skills with evals](openai/eval-skills.md) covers prompt sets that test triggering and results.
 - [skill-creator](openai/skill-creator.md) is the skill Codex ships for writing skills.
 
+## Skills CLI
+
+- [CLI reference](skills-cli/docs/commands.md) covers the `npx skills` commands and their flags.
+- [Supported agents](skills-cli/docs/agents.md) has each agent's ID and where it keeps its skills.
+- [Programmatic API](skills-cli/docs/api.md) covers the library the Windows app installs the Agent Skill with.
+
 ## Sources
 
 The directories are shallow clones of their repository's default branch at depth 1. No skills are installed.
@@ -124,10 +145,15 @@ def run(command: str) -> None:
     subprocess.run(shlex.split(command), check=True)
 
 
+def clone_name(repository: str) -> str:
+    """The directory a repository is cloned into, which is its own name unless `CLONE_NAMES` has another."""
+    return CLONE_NAMES.get(repository, repository.rsplit("/", 1)[-1])
+
+
 def clone_or_update_references(repositories: list[str], root: Path) -> None:
     """Clone every reference repository that is absent, and move each present one to its branch's latest commit."""
     for repository in repositories:
-        destination = root / repository.rsplit("/", 1)[-1]
+        destination = root / clone_name(repository)
         if not destination.exists():
             destination.parent.mkdir(parents=True, exist_ok=True)
             subprocess.run(
@@ -138,6 +164,33 @@ def clone_or_update_references(repositories: list[str], root: Path) -> None:
         # A shallow fetch leaves nothing to fast-forward from, so the clone is moved instead. `--keep` keeps any
         # local edits, and stops rather than overwrite one.
         subprocess.run(["git", "-C", str(destination), "reset", "--keep", "FETCH_HEAD"], check=True)
+
+
+def clone_crate_references() -> None:
+    """Clone each crate reference at its locked version, and move a clone left at another version to it."""
+    lock = tomllib.loads(WINDOWS_LOCK.read_text(encoding="utf-8"))
+    versions = {package["name"]: package["version"] for package in lock["package"]}
+    for crate, repository in CRATE_REFERENCES.items():
+        version = versions.get(crate)
+        if version is None:
+            print(f"{crate} is not in {WINDOWS_LOCK.name}; skipping its reference.")
+            continue
+        destination = REFERENCE_ROOT / crate
+        tag = CRATE_TAG.format(crate=crate, version=version)
+        if not destination.exists():
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(
+                [*QUIET_GIT, "clone", "--depth", "1", "--single-branch", "--branch", tag, repository, str(destination)],
+                check=True,
+            )
+            continue
+        git = [*QUIET_GIT, "-C", str(destination)]
+        # The tag is missing from a clone of the default branch, or of another release.
+        tagged = subprocess.run([*git, "rev-parse", "--verify", "--quiet", f"{tag}^{{commit}}"], capture_output=True)
+        head = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, check=True)
+        if tagged.returncode != 0 or tagged.stdout != head.stdout:
+            subprocess.run([*git, "fetch", "--depth", "1", "origin", "tag", tag], check=True)
+            subprocess.run([*git, "checkout", tag], check=True)
 
 
 def fetch(url: str) -> bytes | None:
@@ -201,7 +254,7 @@ def describe_clones(repositories: list[str], root: Path) -> str:
     """A Markdown list of the clones under `root`, each with the commit it is at."""
     clones = []
     for repository in repositories:
-        name = repository.rsplit("/", 1)[-1]
+        name = clone_name(repository)
         commit = subprocess.run(
             ["git", "-C", str(root / name), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
         ).stdout.strip()
@@ -258,12 +311,22 @@ def install_app_dependencies() -> None:
     subprocess.run([pnpm, "--dir", "app", "install", "--frozen-lockfile"], check=True)
 
 
+def fetch_windows_crates() -> None:
+    """Only when cargo is present; Rust is needed only to change the Windows app."""
+    cargo = shutil.which("cargo")
+    if cargo is None:
+        print("cargo not found; skipping the Windows app's crates. Install Rust to change the Windows app.")
+        return
+    subprocess.run([cargo, "fetch", "--locked"], cwd=WINDOWS_LOCK.parent, check=True)
+
+
 def main() -> None:
     run("uv --version")
     run("prek --version")
     run("uv sync --frozen --all-groups")
     run("prek install")
     clone_or_update_references(REFERENCES, REFERENCE_ROOT)
+    clone_crate_references()
     clone_or_update_references(ELEVENLABS_REFERENCES, ELEVENLABS_ROOT)
     mirror_elevenlabs_docs(ELEVENLABS_ROOT / "docs")
     write_elevenlabs_readme(ELEVENLABS_ROOT)
@@ -271,6 +334,7 @@ def main() -> None:
     download_agent_skills_pages(AGENT_SKILLS_ROOT)
     write_agent_skills_readme(AGENT_SKILLS_ROOT)
     install_app_dependencies()
+    fetch_windows_crates()
 
 
 if __name__ == "__main__":

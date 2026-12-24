@@ -16,7 +16,7 @@ Detailed signatures, return fields, and error reasons are on each feature page:
 - [App](features/app.md#python-api): `app_server`, `AppServer`, `app_view`, and `audio_production.adapters.mcp.run_stdio`.
 - [Tabs](features/tabs.md#python-api): `open_tab`, `list_tabs`, `close_tab`.
 - [Audio management](features/audio-management.md#python-api): `list_audio`, `view_audio`, `import_audio`, `move_audio`, `copy_audio`, `delete_audio`, `create_folder`, `move_folder`, `delete_folder`, `relink_audio`.
-- [Providers](features/providers.md#python-api): `list_agent_providers`, `list_audio_providers`, `list_intelligence_models`.
+- [Providers](features/providers.md#python-api): `list_agent_providers`, `list_audio_providers`, `sign_in_audio_provider`, `list_intelligence_models`.
 
 ## Manifest, skill, and version
 

@@ -2,6 +2,8 @@ import { AlertDialog } from "@base-ui/react/alert-dialog";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { LoadingMark } from "@/components/ui/loading-mark";
+import { useWindowsApp } from "@/features/windows-app/windows-app";
 import { APP_NAME } from "@/lib/brand";
 
 /**
@@ -15,6 +17,9 @@ export function Disconnected({
   open: boolean;
   onClose: () => void;
 }) {
+  const { app, installing } = useWindowsApp();
+  // It comes back by itself then, and the page loads again.
+  const returning = app?.updating || installing !== null;
   return (
     <AlertDialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <AlertDialog.Portal>
@@ -33,15 +38,23 @@ export function Disconnected({
             >
               <Icon name="close" />
             </AlertDialog.Close>
-            <span className="grid size-12 place-items-center rounded-xl bg-danger-soft text-danger">
-              <Icon name="warning" size={24} />
-            </span>
+            {returning ? (
+              <LoadingMark size={48} />
+            ) : (
+              <span className="grid size-12 place-items-center rounded-xl bg-danger-soft text-danger">
+                <Icon name="warning" size={24} />
+              </span>
+            )}
             <div className="flex flex-col gap-1">
               <AlertDialog.Title className="text-title">
-                {APP_NAME} is not running
+                {returning
+                  ? `Updating ${APP_NAME}`
+                  : `${APP_NAME} is not running`}
               </AlertDialog.Title>
               <AlertDialog.Description className="text-ink-muted">
-                Start it again to reconnect.
+                {returning
+                  ? "This page loads again once it is back."
+                  : "Start it again to reconnect."}
               </AlertDialog.Description>
             </div>
           </AlertDialog.Popup>

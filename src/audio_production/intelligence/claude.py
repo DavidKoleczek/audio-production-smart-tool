@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import subprocess
 import sys
 from typing import Any
 import uuid
@@ -37,6 +38,7 @@ from claude_agent_sdk import (
     UserMessage,
     fold_session_summary,
 )
+from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
 
 from audio_production.core.skill import DISTRIBUTION
 from audio_production.intelligence.events import EventLog
@@ -509,6 +511,20 @@ def mcp_signed_in(server: McpServer) -> bool:
     except Exception as error:
         raise _unavailable(error) from error
     return status != "needs-auth"
+
+
+def sign_in_to_mcp(server: McpServer) -> None:
+    """Sign Claude Code in to the remote MCP server, in this process's terminal and the person's browser."""
+    # The SDK has no function for where the runtime it comes with is.
+    runtime = SubprocessCLITransport(prompt="", options=ClaudeAgentOptions())._find_cli()
+    # Claude Code signs in only to a server in its settings. One added there for a directory of the tool's own
+    # leaves the person's as they are, and stays there, so adding it again is refused and changes nothing.
+    directory = state_directory("claude")
+    directory.mkdir(parents=True, exist_ok=True)
+    environment = {**os.environ, **TELEMETRY_OFF}
+    add = [runtime, "mcp", "add", "--transport", "http", server.name, str(server.url)]
+    subprocess.run(add, cwd=directory, env=environment, stdin=subprocess.DEVNULL, capture_output=True, check=False)
+    subprocess.run([runtime, "mcp", "login", server.name], cwd=directory, env=environment, check=False)
 
 
 @contextlib.asynccontextmanager

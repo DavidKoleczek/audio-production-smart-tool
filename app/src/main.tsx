@@ -9,6 +9,7 @@ import { describe } from "@/connection/errors";
 import { connect } from "@/connection/app";
 import { until } from "@/connection/online";
 import { loadSettings } from "@/features/settings/settings";
+import { refreshWindowsApp } from "@/features/windows-app/windows-app";
 import { refreshWorkspaces } from "@/features/workspaces/workspaces";
 
 const root = createRoot(document.getElementById("root")!);
@@ -18,7 +19,7 @@ try {
   // Before the view first paints, so it opens in the person's theme and layout, on the workspace the app shows.
   // Both wait for a server that does not answer, which the app then says.
   await Promise.race([
-    Promise.all([loadSettings(), refreshWorkspaces()]),
+    Promise.all([loadSettings(), refreshWorkspaces(), refreshWindowsApp()]),
     until(false),
   ]);
   root.render(

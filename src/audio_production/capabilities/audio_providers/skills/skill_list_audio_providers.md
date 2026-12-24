@@ -14,7 +14,7 @@ providers = list_audio_providers()
 ```
 
 Reach for it when a run fails because its agent provider is not signed in to a service, or before the first run on a
-machine. The person runs the sign-in commands in a terminal, once, since they open a browser.
+machine. The person runs the sign-in command in a terminal, once, since it opens a browser. See `sign-in-audio-provider`.
 
 ## Arguments
 
@@ -22,11 +22,11 @@ machine. The person runs the sign-in commands in a terminal, once, since they op
 
 ## Result
 
-One line per audio provider with its MCP server, then one per agent provider: signed in, the commands that sign it in,
+One line per audio provider with its MCP server, then one per agent provider: signed in, the command that signs it in,
 or why it was not asked.
 
 ```
 - elevenlabs: MCP server https://api.elevenlabs.io/v1/mcp
   - codex: signed in
-  - claude: not signed in. Sign in with `claude mcp add --transport http elevenlabs https://api.elevenlabs.io/v1/mcp`, then `claude mcp login elevenlabs`
+  - claude: not signed in. Sign in with `audio-production sign-in-audio-provider --audio-provider elevenlabs --agent-provider claude`
 ```
