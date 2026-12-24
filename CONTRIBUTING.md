@@ -200,7 +200,14 @@ The Release workflow checks that `uv.lock`, the view's types, and the app's comm
 
 #### References
 
-`reference/` holds gitignored clones of the repositories worth reading while developing this tool. `uv run setup-for-dev.py` clones any that are missing and moves the rest to the latest commit of their branch, keeping local edits.
+`reference/` holds gitignored clones of the repositories worth reading while developing this tool. `uv run setup-for-dev.py` clones any that are missing and moves the rest to the latest commit of their branch, keeping local edits. The repositories of packages the project uses are kept at the versions in its lock files instead.
+
+Update only the references which takes a few minutes:
+
+```bash
+# Add `repos` or `docs` to only update that
+uv run setup-for-dev.py --update
+```
 
 #### Conformance
 
