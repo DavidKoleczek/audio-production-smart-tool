@@ -22,7 +22,7 @@ record = save_sfx(name="doors/slam.mp3", take="Ab1Cd2Ef3Gh4Ij5Kl6Mn")
   day or two.
 - `--url`: In place of `--take`, for a take made another way: its `download_url` or `fallback_download_url` from
   ElevenLabs, whole. Links to anywhere else are refused. In a shell, quote it so that its `&` are not read as the
-  shell's own. Windows' `cmd.exe` reads them so even in quotes when the tool is run through a `.cmd` file.
+  shell's own.
 - `--replace`: Save over audio that has the name. Without it a name that exists is refused.
 - `--workspace`: The top-level directory of the user's project, whose `.audio-production` holds the audio. Defaults
   to the working directory.

@@ -95,6 +95,8 @@ The `detached` marker's tests start a run in a process of its own, and the `mcp_
 
 The `recorder` marker's tests make recordings in a process of their own, from a fake source. The `sound_card` marker's test records what the computer plays for half a second, and deletes it. The `system_hotkeys` marker's test takes the F24 key from Windows for a moment, and presses it. In every other test the hotkeys are faked.
 
+The `powershell` marker's test runs the command an agent is given from Windows PowerShell and PowerShell 7, on Windows only.
+
 The `browser` marker has one test. It opens the compiled app in Chrome, which must be installed, and checks that the committed build starts, reaches its server, and plays a file. It is a smoke test and stays one test: the view's behavior is not tested there.
 
 #### App Development

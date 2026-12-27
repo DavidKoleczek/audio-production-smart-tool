@@ -33,6 +33,7 @@ It is a Smart Tool that must conform to Microsoft's [Amplifier Smart Tool Spec](
 - Never do any git operations (staging, committing, pushing, branches, etc.) without the user explicitly asking.
 - Commit messages are short, like the existing history. Never credit yourself in a commit, as a co-author or in the message.
 - Do not read into too much what files I have open or what lines I am highlighting.
+- When developing UX, never include text the user can act without. Don't over-explain, especially with sublabels
 - Comments, docs, and anything committed should state rationale and facts only. No internal details, plans, chat messages, and so forth.
 
 ## Python Development Instructions
