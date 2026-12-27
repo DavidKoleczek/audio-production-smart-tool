@@ -13,10 +13,11 @@ Detailed signatures, return fields, and error reasons are on each feature page:
 
 - [Sound effects](features/sound-effects.md#python-api): `produce_sfx`, `Run`, `create_elevenlabs_sfx`, `create_chatgpt_sfx`, `steer_sfx`, `cancel_sfx`, `read_sfx_activity`, `rename_chat`, `save_sfx`, `stopped_by_signals`.
 - [Recording](features/recording.md#python-api): `record_audio`, `Recording`, `save_track`, `list_recording_devices`.
+- [Speech to text](features/speech-to-text.md#python-api): `speech_to_text`.
 - [App](features/app.md#python-api): `app_server`, `AppServer`, `app_view`, and `audio_production.adapters.mcp.run_stdio`.
 - [Tabs](features/tabs.md#python-api): `open_tab`, `list_tabs`, `close_tab`.
 - [Audio management](features/audio-management.md#python-api): `list_audio`, `view_audio`, `import_audio`, `move_audio`, `copy_audio`, `delete_audio`, `create_folder`, `move_folder`, `delete_folder`, `relink_audio`.
-- [Providers](features/providers.md#python-api): `list_agent_providers`, `list_audio_providers`, `sign_in_audio_provider`, `list_intelligence_models`.
+- [Providers](features/providers.md#python-api): `list_agent_providers`, `list_audio_providers`, `sign_in_audio_provider`, `list_intelligence_models`, `elevenlabs_api_key_status`, `save_elevenlabs_api_key`, `clear_elevenlabs_api_key`.
 
 ## Manifest, skill, and version
 

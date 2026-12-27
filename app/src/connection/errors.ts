@@ -40,6 +40,10 @@ function worded(error: AppError): string | null {
       return "It is too large to drop here. Use the Import button instead.";
     case "dialog-open":
       return "A window asking for something is already open. It may be behind another window.";
+    case "bad-key":
+      return "That is not an API key. Copy it again and paste it whole.";
+    case "no-credential-store":
+      return "This computer has no credential store to keep the key in. Set ELEVENLABS_API_KEY in the environment the app is started in instead.";
     case "already-running":
       return "The agent of this chat is still working. Send it a message, stop it, or start a new chat.";
     case "not-running":

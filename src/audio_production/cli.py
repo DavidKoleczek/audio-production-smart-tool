@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 from typing import Annotated, Any
 
+from pydantic import JsonValue
 import typer
 
 # Typer vendors Click, so a command that overrides Click's own hooks has to speak the vendored types, and since
@@ -30,6 +31,7 @@ from audio_production.schemas import (
     RecordingSource,
     RunEvent,
     SfxModel,
+    SpeechToTextProvider,
 )
 
 WORKSPACE_HELP = "The project's top-level directory, whose .audio-production holds the audio; here when omitted."
@@ -357,6 +359,35 @@ def list_recording_devices(
     """The microphones and other audio inputs record-audio can record, and the system's default. Deterministic."""
     devices = lib.list_recording_devices()
     typer.echo(devices.model_dump_json(indent=2) if json else devices.describe())
+
+
+@app.command()
+def speech_to_text(
+    path: Annotated[Path | None, typer.Argument(help="Audio or video file to transcribe.", show_default=False)] = None,
+    audio_provider: Annotated[
+        SpeechToTextProvider, typer.Option("--audio-provider", help="Transcription provider.")
+    ] = "elevenlabs",
+    option: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--option",
+            metavar="NAME=VALUE",
+            help="Provider option as NAME=VALUE (see --help). Repeatable.",
+        ),
+    ] = None,
+    json: Annotated[bool, typer.Option("--json", help=JSON_HELP)] = False,
+) -> None:
+    """Transcribe an audio or video file with timestamps. Deterministic."""
+    transcript = asyncio.run(
+        lib.speech_to_text(path=path, audio_provider=audio_provider, options=_options(option or []))
+    )
+    if json:
+        typer.echo(transcript.model_dump_json(indent=2))
+        return
+    if described := transcript.describe():
+        typer.echo(described)
+    if transcript.credits is not None:
+        typer.echo(f"Used {transcript.credits:.3g} credits.", err=True)
 
 
 @app.command()
@@ -833,6 +864,19 @@ def _shown(path: Path) -> str:
         return str(path.relative_to(Path.cwd()))
     except ValueError:
         return str(path)
+
+
+def _options(pairs: list[str]) -> dict[str, JsonValue]:
+    """Parse `name=value` pairs, collecting repeated keys into lists."""
+    values: dict[str, list[JsonValue]] = {}
+    for pair in pairs:
+        name, equals, value = pair.partition("=")
+        if not equals:
+            raise AudioProductionError(
+                f"{pair!r} is not an option and its value. Write it as name=value.", "bad-arguments"
+            )
+        values.setdefault(name, []).append(value)
+    return {name: each[0] if len(each) == 1 else each for name, each in values.items()}
 
 
 def _tab(tab: AppTab, shown: bool = False) -> str:

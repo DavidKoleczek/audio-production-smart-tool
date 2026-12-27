@@ -45,6 +45,7 @@ from audio_production.schemas import (
     AudioProviders,
     AudioRelinking,
     AudioView,
+    ElevenLabsKeyStatus,
     FileSort,
     IntelligenceModels,
     ReasoningEffort,
@@ -73,6 +74,9 @@ AUDIO_INSTEAD = "bring the audio in with `audio-production import-audio` instead
 CHOOSE_REFERENCES_TITLE = "Choose files for the agent to work from"
 PIN_FOLDER_TITLE = "Choose a folder to attach files from"
 REFERENCES_INSTEAD = "drop the files on the chat instead"
+KEY_TITLE = "Audio Production: ElevenLabs API key"
+KEY_LABEL = "Paste your ElevenLabs API key. It is saved in this computer's credential store."
+KEY_INSTEAD = "set it in the ELEVENLABS_API_KEY environment variable instead"
 # What the tools for the Windows app say of themselves, which only it can answer.
 FOR_WINDOWS_APP = "Fails with reason `no-windows-app` unless the Windows app started this server."
 # Who a run's record says asked, for a request or a message from the chat.
@@ -254,6 +258,12 @@ class NoResult(BaseModel):
 
 class AgentProviderArguments(BaseModel):
     agent_provider: AgentProvider
+
+
+class EnteredKey(ElevenLabsKeyStatus):
+    """ElevenLabs API key status after prompting for a key."""
+
+    entered: bool = Field(description="Whether a key was submitted rather than cancelled")
 
 
 class StartedBy(BaseModel):
@@ -707,6 +717,23 @@ def _sign_in_audio_provider(showing: Showing, arguments: AgentProviderArguments)
     return NoResult()
 
 
+def _read_elevenlabs_key(showing: Showing, arguments: NoArguments) -> ElevenLabsKeyStatus:
+    return showing.key.status()
+
+
+def _enter_elevenlabs_key(showing: Showing, arguments: NoArguments) -> EnteredKey:
+    # Typed on this machine and kept here: the key is in no message between the view, its host, and this.
+    entered = showing.in_dialog(lambda: showing.key.ask_secret(KEY_TITLE, KEY_LABEL, KEY_INSTEAD))
+    if entered is not None:
+        showing.key.save(entered)
+    return EnteredKey(**showing.key.status().model_dump(), entered=entered is not None)
+
+
+def _clear_elevenlabs_key(showing: Showing, arguments: NoArguments) -> ElevenLabsKeyStatus:
+    showing.key.clear()
+    return showing.key.status()
+
+
 def _read_windows_app(showing: Showing, arguments: NoArguments) -> StartedBy:
     return StartedBy(windows_app=windows_app.state(showing.windows_app))
 
@@ -1096,6 +1123,28 @@ VIEW_TOOLS = (
         arguments=AgentProviderArguments,
         result=NoResult,
         handler=_sign_in_audio_provider,
+    ),
+    _anywhere(
+        name="read_elevenlabs_key",
+        description="Return the active ElevenLabs API key source without exposing the key.",
+        arguments=NoArguments,
+        result=ElevenLabsKeyStatus,
+        handler=_read_elevenlabs_key,
+    ),
+    _anywhere(
+        name="enter_elevenlabs_key",
+        description="Prompt for an ElevenLabs API key in a local dialog on the server and save it to the OS credential "
+        "store. Returns the updated status and whether a key was submitted.",
+        arguments=NoArguments,
+        result=EnteredKey,
+        handler=_enter_elevenlabs_key,
+    ),
+    _anywhere(
+        name="clear_elevenlabs_key",
+        description="Remove the saved ElevenLabs API key from the OS credential store and return the updated status.",
+        arguments=NoArguments,
+        result=ElevenLabsKeyStatus,
+        handler=_clear_elevenlabs_key,
     ),
     _anywhere(
         name="read_windows_app",

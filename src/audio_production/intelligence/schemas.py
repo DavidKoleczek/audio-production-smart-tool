@@ -27,6 +27,7 @@ class McpServer(BaseModel):
     command: list[str] = Field(
         default_factory=list, description="A local server's program and its arguments, which serves over stdio"
     )
+    disabled_tools: list[str] = Field(default_factory=list, description="Tools of the server the agent does not get")
 
     @model_validator(mode="after")
     def _one_transport(self) -> Self:

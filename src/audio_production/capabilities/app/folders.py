@@ -1,5 +1,4 @@
-"""Asking the person for files or a folder, in a window of their own machine apart from the app's view, and showing them
-one in their file manager."""
+"""Local Tk dialogs for selecting files, folders, or secrets, and revealing files in the file manager."""
 
 import json
 from pathlib import Path
@@ -29,6 +28,61 @@ else:
     chosen = [folder] if folder else []
 print(json.dumps(chosen))
 """
+
+# A secret is typed here and not in the app's view, whose calls pass through whatever host shows the app.
+SECRET_SCRIPT = """
+import json
+import sys
+import tkinter
+from tkinter import ttk
+
+title, label = sys.argv[1:3]
+root = tkinter.Tk()
+root.title(title)
+root.resizable(False, False)
+root.attributes("-topmost", True)
+value = tkinter.StringVar()
+answer = {"value": None}
+
+
+def accept(event=None):
+    answer["value"] = value.get()
+    root.destroy()
+
+
+def cancel(event=None):
+    root.destroy()
+
+
+frame = ttk.Frame(root, padding=16)
+frame.grid()
+ttk.Label(frame, text=label, wraplength=380, justify="left").grid(row=0, column=0, columnspan=2, sticky="w")
+entry = ttk.Entry(frame, textvariable=value, show="*", width=56)
+entry.grid(row=1, column=0, columnspan=2, pady=(8, 12), sticky="we")
+ttk.Button(frame, text="Cancel", command=cancel).grid(row=2, column=0, sticky="e", padx=(0, 8))
+ttk.Button(frame, text="Save", command=accept).grid(row=2, column=1, sticky="e")
+frame.columnconfigure(0, weight=1)
+root.bind("<Return>", accept)
+root.bind("<Escape>", cancel)
+root.protocol("WM_DELETE_WINDOW", cancel)
+root.update_idletasks()
+left = (root.winfo_screenwidth() - root.winfo_reqwidth()) // 2
+top = (root.winfo_screenheight() - root.winfo_reqheight()) // 3
+root.geometry(f"+{left}+{top}")
+entry.focus_force()
+root.mainloop()
+print(json.dumps(answer))
+"""
+
+
+def ask_secret(title: str, label: str, instead: str) -> str | None:
+    """Prompt for a masked secret in a local Tk dialog; returns None if cancelled.
+
+    Transfers the value over stdout from the child process rather than via CLI arguments, files, or logs. `instead`
+    states the fallback instruction if Tk is unavailable.
+    """
+    value = json.loads(_answer(SECRET_SCRIPT, [title, label], instead))["value"]
+    return (value or "").strip() or None
 
 
 def choose_files(directory: Path, title: str, instead: str) -> list[Path]:
@@ -67,9 +121,14 @@ def show_in_file_manager(path: Path) -> None:
 
 
 def _choose(directory: Path, title: str, kind: str, instead: str) -> list[Path]:
+    return [Path(path) for path in json.loads(_answer(CHOOSE_SCRIPT, [str(directory), title, kind], instead))]
+
+
+def _answer(script: str, arguments: list[str], instead: str) -> str:
+    """What `script` prints once the person has answered its window."""
     try:
         done = subprocess.run(
-            [sys.executable, "-I", "-c", CHOOSE_SCRIPT, str(directory), title, kind],
+            [sys.executable, "-I", "-c", script, *arguments],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -84,4 +143,4 @@ def _choose(directory: Path, title: str, kind: str, instead: str) -> list[Path]:
             f"Could not show a window to ask in: {reason}. It needs Tk in the Python running the app. To go on, "
             f"{instead}."
         )
-    return [Path(path) for path in json.loads(done.stdout)]
+    return done.stdout

@@ -1,7 +1,7 @@
 ---
 smart_tool_format: 1
 name: audio-production
-version: 0.2.0
+version: 0.3.0
 description: >-
   Audio creation and editing workspace
 use_cases:
@@ -11,6 +11,8 @@ use_cases:
     Play a project's audio, such as music, voice, and sound effects, several files side by side
   - >-
     Record everything the computer plays, or a microphone, into the project
+  - >-
+    Transcribe audio or video files with word-level timestamps
   - >-
     Read an audio file's duration and waveform
 platforms:
@@ -41,14 +43,20 @@ requires:
       `audio-production list-audio-providers` says which are, and `sign-in-audio-provider` signs one in.
     optional: true
     install: https://elevenlabs.io/docs/eleven-api/resources/mcp-server
+  - name: elevenlabs-api-key
+    purpose: >-
+      ELEVENLABS_API_KEY, or a key saved in the app settings, with Speech to Text access, for speech-to-text.
+    optional: true
+    install: https://elevenlabs.io/app/developers/api-keys
 ---
 
-Makes sound effects from a description, records the computer's audio or a microphone, and plays a project's audio files in an app.
+Makes sound effects from a description, records computer audio or a microphone, transcribes audio or video files, and plays a project's audio files in an app.
 
 ## When to use it
 
 - The user wants sound effects made and saved into their project.
 - The user wants to record what their computer plays, or a microphone.
+- The user wants to transcribe an audio or video file, or get word timestamps (such as for captions).
 - The user wants to see, listen to, or compare the audio files in a project.
 - The user wants to rename, move, copy, delete, or bring in audio files.
 
@@ -76,6 +84,11 @@ ElevenLabs charges for each take. Do not resubmit a failed, blocked or unconfirm
 Use `record-audio`, and `list-recording-devices` for the microphones it can record. Record only when the user asked for it.
 On Windows, a recording of the computer has a track for each program that played in it. `save-track` saves one as a file.
 The user can also record in the app, with the buttons beside its tabs or its hotkeys.
+
+## Speech to text
+
+Use `speech-to-text` on an audio or video file. It prints timestamped lines by default, or word-level JSON with `--json`. Pass provider options with `--option` (such as `diarize=true`).
+Requires an ElevenLabs API key (`ELEVENLABS_API_KEY` or saved in the app settings). Each call is billed (~18 credits/min), so save the output rather than re-running.
 
 ## Organizing audio
 

@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple, get_args
 
@@ -406,6 +407,81 @@ class SavedTrack(BaseModel):
     recording: str
     track: str = Field(description="The program it is of")
     duration_seconds: float
+
+
+# endregion
+
+# region: Speech to text
+
+SpeechToTextProvider = Literal["elevenlabs"]
+# What `Transcript.describe` starts a new line at.
+SENTENCE_ENDS = (".", "!", "?")
+PAUSE_SECONDS = 0.5
+
+
+class ElevenLabsKeyStatus(BaseModel):
+    """Source of the ElevenLabs API key; never contains the key itself."""
+
+    source: Literal["environment", "saved"] | None = Field(
+        description="Active key source: ELEVENLABS_API_KEY, the OS credential store, or None if unset"
+    )
+    saved: bool = Field(description="Whether a key is saved in the OS credential store")
+
+
+class SpokenWord(BaseModel):
+    """A transcribed word with start and end timestamps in seconds."""
+
+    text: str = Field(description="Word text including attached punctuation")
+    start_seconds: float
+    end_seconds: float
+    speaker: str | None = Field(default=None, description="Speaker identifier or name when diarization is enabled")
+
+
+class Transcript(BaseModel):
+    """Transcription result for an audio or video file."""
+
+    text: str = Field(description="Full transcript text; empty if no speech was detected")
+    words: list[SpokenWord] = Field(description="Words in spoken order with timestamps")
+    language: str | None = Field(description="Detected or specified language code, if returned")
+    audio_provider: SpeechToTextProvider
+    model: str = Field(description="Provider model used for transcription")
+    credits: float | None = Field(description="Credits charged by the provider, if reported")
+    message: str | None = Field(
+        default=None, description="Provider message returned instead of a transcript (for example, webhook acceptance)"
+    )
+    response: dict[str, Any] | None = Field(
+        default=None, description="Raw provider response, included when provider options are passed"
+    )
+
+    def describe(self) -> str:
+        """Format timestamped lines grouped by sentence, pause (>= 0.5 s), and speaker."""
+        if not self.words:
+            return self.message or self.text
+        phrases: list[list[SpokenWord]] = []
+        for word in self.words:
+            last = phrases[-1][-1] if phrases else None
+            if (
+                last is None
+                or last.text.endswith(SENTENCE_ENDS)
+                or word.speaker != last.speaker
+                or word.start_seconds - last.end_seconds >= PAUSE_SECONDS
+            ):
+                phrases.append([])
+            phrases[-1].append(word)
+        # Cut from the text, since not every language has spaces between its words.
+        cuts, at = [0], 0
+        for phrase in phrases:
+            for word in phrase:
+                found = self.text.find(word.text, at)
+                at = at if found < 0 else found + len(word.text)
+            cuts.append(at)
+        cuts[-1] = len(self.text)
+        lines = [
+            f"{phrase[0].start_seconds:.2f}-{phrase[-1].end_seconds:.2f}"
+            f"{f' {phrase[0].speaker}' if phrase[0].speaker else ''}: {self.text[begin:end].strip()}"
+            for phrase, (begin, end) in zip(phrases, pairwise(cuts), strict=True)
+        ]
+        return "\n".join(lines)
 
 
 # endregion

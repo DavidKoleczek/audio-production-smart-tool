@@ -84,4 +84,6 @@ def server_overrides(servers: list[McpServer]) -> tuple[str, ...]:
                 f"{key}.args={json.dumps(server.command[1:])}",
             ]
         overrides += [f"{key}.enabled=true", f'{key}.default_tools_approval_mode="approve"']
+        if server.disabled_tools:
+            overrides.append(f"{key}.disabled_tools={json.dumps(server.disabled_tools)}")
     return tuple(overrides)

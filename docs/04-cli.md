@@ -25,6 +25,7 @@ Full flags, output behavior, and command-specific exit codes live on each featur
 
 - [Sound effects](features/sound-effects.md#cli): `produce-sfx`, `create-elevenlabs-sfx`, `create-chatgpt-sfx`, `steer-sfx`, `cancel-sfx`, `read-sfx-activity`, `rename-chat`, `save-sfx`.
 - [Recording](features/recording.md#cli): `record-audio`, `save-track`, `list-recording-devices`.
+- [Speech to text](features/speech-to-text.md#cli): `speech-to-text`.
 - [App](features/app.md#cli): `app`, `mcp`.
 - [Tabs](features/tabs.md#cli): `open-tab`, `list-tabs`, `close-tab`.
 - [Audio management](features/audio-management.md#cli): `list-audio`, `view-audio`, `import-audio`, `move-audio`, `copy-audio`, `delete-audio`, `create-folder`, `move-folder`, `delete-folder`, `relink-audio`.

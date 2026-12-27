@@ -46,6 +46,14 @@ Files:
 - `app-workspaces.json`: Up to 20 most recently opened workspaces (newest first), shared across app instances.
 - `windows-app.json`: The [Windows app](07-windows-app.md)'s port, and the first workspace until it is opened.
 
+## Credential store
+
+The ElevenLabs API key saved through `save_elevenlabs_api_key` or the app's Settings menu is stored in the OS credential store rather than on disk:
+
+- Windows: Windows Credential Manager
+- macOS: macOS Keychain
+- Linux: Secret Service
+
 ## User state directory
 
 Stored in the `audio-production` subfolder of the platform state directory:

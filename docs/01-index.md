@@ -11,6 +11,7 @@ Each feature page covers behavior, Python library API, and CLI commands for that
 
 - [Sound effects](features/sound-effects.md): Agent-driven and direct generation with ElevenLabs or ChatGPT, chats, references, flows, retakes, and credits.
 - [Recording](features/recording.md): Recording computer audio and microphones, per-program tracks on Windows, and saving tracks.
+- [Speech to text](features/speech-to-text.md): Transcribing audio and video files with word-level timestamps.
 - [App](features/app.md): Browser and MCP App views, playback, workspace switching, chat references, hotkeys, and shortcuts.
 - [Tabs](features/tabs.md): Organizing audio in tabs, programmatic tab control, new marks, and live sync.
 - [Audio management](features/audio-management.md): Listing, waveforms, importing, moving, copying, deleting, folders, and relinking.

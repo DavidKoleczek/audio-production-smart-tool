@@ -14,7 +14,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from conftest import SystemHotkeys, tone
+from conftest import MemoryKeyring, SystemHotkeys, tone
 from fake_sfx import FLOW, fake_elevenlabs, hangs, makes_a_door_slam, waits_for_a_message
 from mcp import Client, MCPError
 from mcp.types import BlobResourceContents, TextContent, TextResourceContents
@@ -974,3 +974,31 @@ def test_windows_gives_keys_to_the_first_that_takes_them_and_sends_it_each_press
 
     assert (heard, pressed.empty()) == ("stop_recording", True)
     assert (first.refused, second.refused, third.refused) == (set(), {"record_computer"}, set())
+
+
+async def test_the_view_has_the_key_typed_on_the_machine_and_never_sees_it(
+    open_app: Callable[..., lib.AppServer], credential_store: MemoryKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_server = open_app()
+    answers: list[str | None] = [None, "sk_test_typed"]
+    asking = dataclasses.replace(app_server.showing.key, ask_secret=lambda title, label, instead: answers.pop(0))
+    monkeypatch.setattr(app_server.showing, "key", asking)
+
+    async with Client(f"{app_server.open().url}/mcp") as client:
+        results = [
+            await client.call_tool("read_elevenlabs_key", {}),
+            await client.call_tool("enter_elevenlabs_key", {}),
+            await client.call_tool("enter_elevenlabs_key", {}),
+        ]
+        kept = list(credential_store.kept.values())
+        results.append(await client.call_tool("clear_elevenlabs_key", {}))
+
+    assert [result.structured_content for result in results] == [
+        {"source": None, "saved": False},
+        {"source": None, "saved": False, "entered": False},
+        {"source": "saved", "saved": True, "entered": True},
+        {"source": None, "saved": False},
+    ]
+    assert kept == ["sk_test_typed"]
+    assert credential_store.kept == {}
+    assert not any("sk_test" in result.model_dump_json() for result in results)

@@ -338,6 +338,24 @@ export type DialogSize = {
   height: number | null;
 };
 
+/** Source of the ElevenLabs API key; never contains the key itself. */
+export type ElevenLabsKeyStatus = {
+  /** Active key source: ELEVENLABS_API_KEY, the OS credential store, or None if unset */
+  source: "environment" | "saved" | null;
+  /** Whether a key is saved in the OS credential store */
+  saved: boolean;
+};
+
+/** ElevenLabs API key status after prompting for a key. */
+export type EnteredKey = {
+  /** Active key source: ELEVENLABS_API_KEY, the OS credential store, or None if unset */
+  source: "environment" | "saved" | null;
+  /** Whether a key is saved in the OS credential store */
+  saved: boolean;
+  /** Whether a key was submitted rather than cancelled */
+  entered: boolean;
+};
+
 /** A file in a pinned folder, or in a folder inside it. */
 export type FolderReference = {
   /** The file's name, or for the workspace's own audio its path in the directory */
@@ -1024,6 +1042,9 @@ export type ViewTools = {
   list_agent_providers: { arguments: NoArguments; result: AgentProviders };
   list_audio_providers: { arguments: NoArguments; result: AudioProviders };
   sign_in_audio_provider: { arguments: AgentProviderArguments; result: NoResult };
+  read_elevenlabs_key: { arguments: NoArguments; result: ElevenLabsKeyStatus };
+  enter_elevenlabs_key: { arguments: NoArguments; result: EnteredKey };
+  clear_elevenlabs_key: { arguments: NoArguments; result: ElevenLabsKeyStatus };
   read_windows_app: { arguments: NoArguments; result: StartedBy };
   change_windows_app: { arguments: ChangeWindowsAppArguments; result: WindowsApp };
   check_for_update: { arguments: NoArguments; result: WindowsApp };

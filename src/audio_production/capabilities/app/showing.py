@@ -33,6 +33,7 @@ from audio_production.schemas import (
     AudioProviders,
     AudioRelinking,
     AudioView,
+    ElevenLabsKeyStatus,
     HotkeyAction,
     IntelligenceModels,
     RecordingSource,
@@ -91,6 +92,17 @@ class Files:
     show_in_file_manager: Callable[[Path], None]
 
 
+@dataclass(frozen=True)
+class Key:
+    """The capabilities the app's settings work with the ElevenLabs API key through, and the window the person types it
+    in."""
+
+    status: Callable[[], ElevenLabsKeyStatus]
+    save: Callable[[str], None]
+    clear: Callable[[], None]
+    ask_secret: Callable[[str, str, str], str | None]
+
+
 class Showing:
     """The workspace an app shows, and what goes with it: the last listing its view was given, the capabilities its
     tools call, and where its settings and the workspaces opened in it are kept.
@@ -108,6 +120,7 @@ class Showing:
         files: Files,
         chat: Chat,
         recordings: Recordings,
+        key: Key,
         settings_path: Path,
         workspaces_path: Path,
         windows_app: WindowsAppAddress | None,
@@ -119,6 +132,7 @@ class Showing:
         self.files = files
         self.chat = chat
         self.recordings = recordings
+        self.key = key
         self.settings_path = settings_path
         self.workspaces_path = workspaces_path
         # Where the Windows app that started this process listens; None when something else started it.

@@ -10,6 +10,7 @@ Install Audio Production, sign in to the providers you need, and open the app or
   - `claude`: `ANTHROPIC_API_KEY` or another supported [Claude Agent SDK authentication](https://code.claude.com/docs/en/agent-sdk/quickstart) method.
 - For ChatGPT Sound, the `codex` extra, Codex signed in with ChatGPT and the Sound plugin enabled.
 - For generating audio with ElevenLabs, an [ElevenLabs](https://elevenlabs.io) account signed in once through ElevenLabs's hosted [MCP server](https://elevenlabs.io/docs/eleven-api/resources/mcp-server). No ElevenLabs API key is used.
+- For speech to text, an [ElevenLabs API key](https://elevenlabs.io/app/developers/api-keys) with Speech to Text access, set in `ELEVENLABS_API_KEY` or saved in the app's Settings menu.
 
 ffmpeg is bundled with the package. Recording, playback, and file management need no agent provider or ElevenLabs account.
 
@@ -78,5 +79,5 @@ Pass `--audio-provider chatgpt` to use Sound. Pass `--reference` to give the age
 ## Next steps
 
 - Learn how projects store files in [Workspaces](features/workspaces.md).
-- Explore [Sound effects](features/sound-effects.md) and [Recording](features/recording.md).
+- Explore [Sound effects](features/sound-effects.md), [Recording](features/recording.md), and [Speech to text](features/speech-to-text.md).
 - Browse the [CLI overview](04-cli.md) or [Library overview](03-library.md).

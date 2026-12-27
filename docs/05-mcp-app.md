@@ -21,7 +21,7 @@ Common error reasons returned in structured error content:
 - `no-such-workspace`: The workspace folder no longer exists (it is not recreated).
 - `bad-arguments`: Tool arguments failed schema validation.
 
-Workspace tools, settings tools, `upload_file`, recording control/status tools (other than `record_audio` and `save_track`), hotkey tools, provider/model tools, and Windows app tools are workspace-independent and never fail for workspace state.
+Workspace tools, settings tools, `upload_file`, recording control/status tools (other than `record_audio` and `save_track`), hotkey tools, provider/model/key tools, and Windows app tools are workspace-independent and never fail for workspace state.
 
 ### Workspace management
 
@@ -76,6 +76,7 @@ File and folder dialogs for `choose_references` and `pin_reference_folder` open 
 - `list_sfx_models()`: Returns `SFX_MODELS` and the default.
 - `list_intelligence_models()`, `list_agent_providers()`, `list_audio_providers()`: Call the matching library functions.
 - `sign_in_audio_provider(agent_provider)`: Runs `sign-in-audio-provider` in a terminal window and returns once it is done. Only on Windows. Fails with `mcp-not-signed-in`.
+- `read_elevenlabs_key()`, `enter_elevenlabs_key()`, `clear_elevenlabs_key()`: Read status, prompt for, or remove the saved ElevenLabs API key without passing the key over MCP. `enter_elevenlabs_key` opens a local Tk input dialog on the server.
 
 ### Windows app
 

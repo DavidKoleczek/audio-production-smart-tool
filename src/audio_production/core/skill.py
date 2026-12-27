@@ -92,6 +92,12 @@ CAPABILITIES = (
         skill="capabilities/record_audio/skills/skill_list_recording_devices.md",
     ),
     Capability(
+        "speech-to-text",
+        "Transcribe an audio or video file with word-level timestamps.",
+        model_backed=False,
+        skill="capabilities/speech_to_text/skills/skill_speech_to_text.md",
+    ),
+    Capability(
         "list-tabs",
         "List the tabs open in the app for the workspace's audio, with their ids and files.",
         model_backed=False,

@@ -15,6 +15,7 @@ import type {
   AudioView,
   CreateChatGPTArguments,
   CreateSfxArguments,
+  ElevenLabsKeyStatus,
   InstallSkillArguments,
   IntelligenceModels,
   ProduceSfxArguments,
@@ -546,6 +547,21 @@ export async function signInAudioProvider(
     { agent_provider: agentProvider },
     DIALOG_TIMEOUT_MS,
   );
+}
+
+/** Where the ElevenLabs API key comes from. The key itself never reaches the view. */
+export function readElevenLabsKey(): Promise<ElevenLabsKeyStatus> {
+  return callOnceAnswered("read_elevenlabs_key", {});
+}
+
+/** Have the person type the key into a window on the machine the server runs on, which saves it there. */
+export function enterElevenLabsKey(): Promise<ElevenLabsKeyStatus> {
+  return callTool("enter_elevenlabs_key", {}, DIALOG_TIMEOUT_MS);
+}
+
+/** Forget the saved key. */
+export function clearElevenLabsKey(): Promise<ElevenLabsKeyStatus> {
+  return callTool("clear_elevenlabs_key", {});
 }
 
 /** What the Windows app is like; null when it is not what started the server. */

@@ -70,6 +70,17 @@ def write_small_mp3(path: Path, output: Path, seconds: float) -> None:
     _write(path, ["-t", str(seconds), "-ac", "1", "-c:a", "libmp3lame", "-b:a", "64k", "-f", "mp3", "-y", str(output)])
 
 
+def write_speech(path: Path, output: Path, every_channel: bool = False) -> None:
+    """Extract audio from `path` as 16 kHz 16-bit FLAC (or raw s16le PCM if `output` ends in `.pcm`) with metadata
+    stripped."""
+    # A video's audio can start after its picture does. Silence for that keeps the times in it those of the file.
+    aligned = ["-af", "aresample=async=1:first_pts=0"]
+    channels = [] if every_channel else ["-ac", "1"]
+    form = ["-f", "s16le"] if output.suffix == ".pcm" else ["-c:a", "flac", "-f", "flac"]
+    speech = [*channels, "-ar", "16000", "-sample_fmt", "s16", *form]
+    _write(path, ["-map_metadata", "-1", *aligned, *speech, "-y", str(output)])
+
+
 @contextlib.contextmanager
 def writing(path: Path, rate: int, channels: int, silent_frames: int = 0) -> Generator[Callable[[Buffer], None]]:
     """Takes audio a block at a time while the block runs, as 16-bit samples at `rate`, little-endian, and writes it to

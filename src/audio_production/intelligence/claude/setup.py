@@ -83,6 +83,9 @@ def claude_options(request: AgentRequest) -> ClaudeAgentOptions:
         max_buffer_size=MAX_MESSAGE_BYTES,
         env=environment,
         mcp_servers={server.name: mcp_config(server) for server in request.mcp_servers},
+        disallowed_tools=[
+            f"mcp__{server.name}__{tool}" for server in request.mcp_servers for tool in server.disabled_tools
+        ],
     )
     if request.session_directory is not None:
         options.session_store = FolderSessionStore(request.session_directory)

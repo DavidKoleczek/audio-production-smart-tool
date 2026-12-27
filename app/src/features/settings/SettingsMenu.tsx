@@ -15,6 +15,7 @@ import { Setup } from "@/features/chat/Setup";
 import { refreshDevices } from "@/features/recording/devices";
 import { HotkeyFields } from "@/features/recording/HotkeyFields";
 import { MicrophonePicker } from "@/features/recording/MicrophonePicker";
+import { KeyDialog } from "@/features/settings/KeyDialog";
 import { updateSettings, useSettings } from "@/features/settings/settings";
 import { SkillDialog } from "@/features/windows-app/SkillDialog";
 import {
@@ -31,8 +32,8 @@ import { APP_NAME, VERSION } from "@/lib/brand";
 const VERSION_LABEL = VERSION ? `v${VERSION}` : APP_NAME;
 
 /**
- * The app's theme, the microphone it records, its hotkeys, the account with ElevenLabs, the agent providers, what the
- * Windows app keeps when it runs the server, and the version.
+ * The app's theme, the microphone it records, its hotkeys, the account with ElevenLabs and its API key, the agent
+ * providers, what the Windows app keeps when it runs the server, and the version.
  */
 export function SettingsMenu() {
   const { settings, error } = useSettings();
@@ -40,8 +41,9 @@ export function SettingsMenu() {
   const newer = windowsApp?.update ?? null;
   const label = newer === null ? "Settings" : `Settings (v${newer} is out)`;
   const [open, setOpen] = useState(false);
-  // Outside the menu, which closes as the dialog opens.
+  // Outside the menu, which closes as a dialog opens.
   const [choosingSkill, setChoosingSkill] = useState(false);
+  const [showingKey, setShowingKey] = useState(false);
 
   return (
     <>
@@ -109,6 +111,17 @@ export function SettingsMenu() {
           )}
           {error && <Notice className="mx-1 mb-1">{error}</Notice>}
           <hr className="-mx-1 my-1 border-line" />
+          <button
+            type="button"
+            className="flex h-7 w-full cursor-default items-center rounded-sm px-2 text-left hover:bg-hover"
+            onClick={() => {
+              setOpen(false);
+              setShowingKey(true);
+            }}
+          >
+            ElevenLabs API key
+          </button>
+          <hr className="-mx-1 my-1 border-line" />
           {windowsApp ? (
             <VersionAndUpdate label={VERSION_LABEL} windowsApp={windowsApp} />
           ) : (
@@ -124,6 +137,7 @@ export function SettingsMenu() {
           onClose={() => setChoosingSkill(false)}
         />
       )}
+      {showingKey && <KeyDialog onClose={() => setShowingKey(false)} />}
     </>
   );
 }

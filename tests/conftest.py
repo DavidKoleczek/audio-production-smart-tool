@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 import shutil
 import subprocess
@@ -6,6 +6,9 @@ import sys
 from types import SimpleNamespace
 
 import imageio_ffmpeg
+import keyring
+from keyring.backend import KeyringBackend
+from keyring.errors import PasswordDeleteError
 import pytest
 
 from audio_production.capabilities.app import hotkeys
@@ -44,6 +47,45 @@ def trashed(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFa
 
     monkeypatch.setattr(trash, "send", send)
     return folder
+
+
+class MemoryKeyring(KeyringBackend):
+    """A credential store that lasts as long as a test."""
+
+    priority = 1
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.kept: dict[tuple[str, str], str] = {}
+
+    def get_password(self, service: str, username: str) -> str | None:
+        return self.kept.get((service, username))
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        self.kept[(service, username)] = password
+
+    def delete_password(self, service: str, username: str) -> None:
+        if (service, username) not in self.kept:
+            raise PasswordDeleteError(username)
+        del self.kept[(service, username)]
+
+
+@pytest.fixture(autouse=True)
+def no_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test, and no process a test starts, has the ElevenLabs API key of whoever runs it, or reads or writes their
+    credential store."""
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.null.Keyring")
+
+
+@pytest.fixture
+def credential_store() -> Iterator[MemoryKeyring]:
+    """A credential store of the test's own, in place of the one that keeps nothing."""
+    before = keyring.get_keyring()
+    store = MemoryKeyring()
+    keyring.set_keyring(store)
+    yield store
+    keyring.set_keyring(before)
 
 
 class SystemHotkeys:

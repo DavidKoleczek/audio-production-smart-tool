@@ -24,7 +24,7 @@ from audio_production.schemas import AudioProductionError
 from audio_production.shared import sound
 
 THREAD = "fake-thread"
-REMOTE = McpServer(name="elevenlabs", url="https://example.test/mcp")
+REMOTE = McpServer(name="elevenlabs", url="https://example.test/mcp", disabled_tools=["get_more_tools"])
 LOCAL = McpServer(name="listen", command=["python", "-m", "listen"])
 
 
@@ -320,6 +320,7 @@ async def test_a_run_connects_its_mcp_servers_before_its_first_turn_and_reports_
         'mcp_servers.elevenlabs.url="https://example.test/mcp"',
         "mcp_servers.elevenlabs.enabled=true",
         'mcp_servers.elevenlabs.default_tools_approval_mode="approve"',
+        'mcp_servers.elevenlabs.disabled_tools=["get_more_tools"]',
         'mcp_servers.listen.command="python"',
         'mcp_servers.listen.args=["-m", "listen"]',
         "mcp_servers.listen.enabled=true",

@@ -1,5 +1,8 @@
+from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from pathlib import Path
+
+from pydantic import JsonValue
 
 from audio_production.capabilities.agent_providers import agent_providers
 from audio_production.capabilities.app import folders as app_folders
@@ -31,6 +34,8 @@ from audio_production.capabilities.produce_sfx.storage import records as sfx_rec
 from audio_production.capabilities.record_audio import capturing
 from audio_production.capabilities.record_audio import record_audio as record_audio_module
 from audio_production.capabilities.record_audio import save_track as save_track_module
+from audio_production.capabilities.speech_to_text import speech_to_text as speech_to_text_module
+from audio_production.capabilities.speech_to_text.providers import elevenlabs_key
 from audio_production.core import manifest
 from audio_production.core import skill as skill_module
 from audio_production.intelligence.interface import Intelligence
@@ -47,6 +52,7 @@ from audio_production.schemas import (
     AudioProviders,
     AudioRelinking,
     AudioView,
+    ElevenLabsKeyStatus,
     IntelligenceModels,
     Manifest,
     ReasoningEffort,
@@ -57,6 +63,8 @@ from audio_production.schemas import (
     SfxCreated,
     SfxModel,
     SfxRecord,
+    SpeechToTextProvider,
+    Transcript,
 )
 from audio_production.shared.audio import moves as audio_moves
 from audio_production.shared.audio import tracks as audio_tracks
@@ -295,6 +303,58 @@ def list_recording_devices() -> RecordingDevices:
     return capturing.list_recording_devices()
 
 
+async def speech_to_text(
+    path: Path | None = None,
+    audio_provider: SpeechToTextProvider = "elevenlabs",
+    options: Mapping[str, JsonValue] | None = None,
+) -> Transcript:
+    """Transcribe an audio or video file with word-level timestamps.
+
+    Uploads audio to the transcription provider, which bills per call. Runs deterministically without an agent.
+    Requires an ElevenLabs API key; see `elevenlabs_api_key_status`.
+
+    Args:
+        path: Audio or video file path. Pass `None` when specifying a URL via `options`.
+        audio_provider: Transcription provider (`elevenlabs`).
+        options: Provider-specific options, such as `{"diarize": True}`. See `skill("speech-to-text")` for supported
+            options.
+
+    Returns:
+        A `Transcript` with full text, word timestamps, metadata, and (when `options` are passed) the raw provider
+        response.
+
+    Raises:
+        AudioProductionError: Missing or conflicting source (`bad-arguments`), missing file
+            (`no-such-file`), no audio stream (`not-audio`), missing API key (`no-api-key`), network error
+            (`transfer-failed`), provider rejection or unreadable response (`transcription-failed`), or timeout
+            (`transcription-unfinished`).
+    """
+    return await speech_to_text_module.speech_to_text(path, audio_provider, options)
+
+
+def elevenlabs_api_key_status() -> ElevenLabsKeyStatus:
+    """Return the active ElevenLabs API key source without exposing the key.
+
+    `ELEVENLABS_API_KEY` takes precedence over a key saved with `save_elevenlabs_api_key`.
+    """
+    return elevenlabs_key.status()
+
+
+def save_elevenlabs_api_key(key: str) -> None:
+    """Save an ElevenLabs API key to the OS credential store.
+
+    Uses Windows Credential Manager, macOS Keychain, or Linux Secret Service. Never writes the key to disk.
+    Raises `AudioProductionError` if the key is invalid (`bad-key`) or no credential store is available
+    (`no-credential-store`).
+    """
+    elevenlabs_key.save(key)
+
+
+def clear_elevenlabs_api_key() -> None:
+    """Remove the saved ElevenLabs API key from the OS credential store, if present."""
+    elevenlabs_key.clear()
+
+
 def load_manifest() -> Manifest:
     """The tool's manifest as structured data, read from the SMART_TOOL.md shipped inside the package."""
     return manifest.load_manifest()
@@ -365,6 +425,9 @@ def app_server(workspace: Path | None = None) -> AppServer:
             app_sign_in.sign_in_in_window,
         ),
         app_recordings.Recordings(record_audio, list_recording_devices, save_track),
+        app_showing.Key(
+            elevenlabs_api_key_status, save_elevenlabs_api_key, clear_elevenlabs_api_key, app_folders.ask_secret
+        ),
         app_settings.settings_path(),
         app_workspaces.workspaces_path(),
         app_windows_app.take_address(),

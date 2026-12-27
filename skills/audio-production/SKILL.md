@@ -1,12 +1,12 @@
 ---
 name: audio-production
 description: >-
-  Makes sound effects from a description, saves them into the project, records the computer's audio or a microphone, and plays the project's audio files in an app.
-  Use when the user wants a sound effect, such as a door slam, an ambience loop, or a UI or game sound, wants to record audio, or wants to listen to, compare, or organize the audio files in a project.
-  Not currently for music, speech, or editing audio.
+  Makes sound effects from a description, saves them into the project, records computer audio or a microphone, transcribes audio or video files, and plays the project's audio files in an app.
+  Use when the user wants a sound effect (such as a door slam, an ambience loop, or a UI or game sound), record audio, or a transcript or word timestamps for a recording.
+  Not currently for generating music or speech, or editing audio.
 license: MIT
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # Using audio-production
