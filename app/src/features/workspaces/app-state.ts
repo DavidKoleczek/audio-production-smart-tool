@@ -23,6 +23,10 @@ function withPaths(state: AppState, after: (path: string) => string): AppState {
       ...each,
       after: each.after === null ? null : after(each.after),
     })),
+    drafts: state.drafts.map((each) => ({
+      ...each,
+      after: each.after === null ? null : after(each.after),
+    })),
   };
 }
 

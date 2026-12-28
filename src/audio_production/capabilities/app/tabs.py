@@ -13,7 +13,16 @@ from pathlib import Path
 import uuid
 
 from audio_production.capabilities.app.settings import change_app_state, read_app_state
-from audio_production.schemas import AppMaking, AppState, AppTab, AppTabs, AudioProductionError
+from audio_production.schemas import (
+    AppDraft,
+    AppMaking,
+    AppState,
+    AppTab,
+    AppTabs,
+    AudioCall,
+    AudioProductionError,
+    SoundKind,
+)
 from audio_production.shared.audio.names import moved_path, within
 from audio_production.shared.audio.store import audio_named, directories, found
 from audio_production.shared.runs.store import alive
@@ -75,7 +84,7 @@ class Making:
         self._workspace = workspace
         self._id: str | None = None
 
-    def begun(self, name: str, prompt: str | None, takes: int, files: list[str]) -> None:
+    def begun(self, name: str, prompt: str | None, takes: int, files: list[str], kind: SoundKind = "sfx") -> None:
         """Bring the tab into view, opening it when none has its name, with a place in it for the sound `name`: after
         the last of `files`, which are the sound's earlier ones, or after every file."""
         if self._tab is None:
@@ -85,16 +94,12 @@ class Making:
 
         def change(state: AppState) -> tuple[AppState, None]:
             tabs = list(state.tabs)
-            shown = _active(state)
-            named = [each for each in tabs if each.name.casefold() == title.casefold()]
-            # Of several with the name, the person means the one they are on.
-            tab = next((each for each in named if each.id == shown), named[0] if named else None)
-            opened = tab is None
-            tab = tab or _inserted(tabs, title, [], shown)
+            tab, opened = _named(tabs, title, _active(state))
             making = AppMaking(
                 id=making_id,
                 tab=tab.id,
-                after=next((each for each in reversed(tab.audio) if each in files), next(reversed(tab.audio), None)),
+                after=_place(tab, files),
+                kind=kind,
                 name=name,
                 prompt=prompt,
                 takes=takes,
@@ -106,6 +111,29 @@ class Making:
 
         change_app_state(change, data)
         self._id = making_id
+
+    def drafted(self, call: AudioCall, takes: int, files: list[str]) -> AppTab:
+        """Keep the sound as a form in its place in the tab, which comes into view and is returned: the tab named, or the
+        one shown. A form there for the same sound gives way to it."""
+        _, data = directories(self._workspace)
+
+        def change(state: AppState) -> tuple[AppState, AppTab]:
+            tabs = list(state.tabs)
+            shown = next((each for each in tabs if each.id == _active(state)), None)
+            if self._tab is not None:
+                tab, _ = _named(tabs, self._tab, _active(state))
+            else:
+                tab = shown or _inserted(tabs, "", [], None)
+            draft = AppDraft(tab=tab.id, after=_place(tab, files), takes=takes, call=call)
+            drafts = list(state.drafts)
+            at = next((at for at, each in enumerate(drafts) if _same_sound(each, draft)), None)
+            if at is None:
+                drafts.append(draft)
+            else:
+                drafts[at] = draft.model_copy(update={"after": drafts[at].after})
+            return state.model_copy(update={"tabs": tabs, "active": tab.id, "drafts": drafts}), tab
+
+        return change_app_state(change, data)[1]
 
     def made(self, audio: list[str]) -> AppTab | None:
         """Mark `audio`, the sound's files, as new in the app, and put them in its place in the tab, which is returned
@@ -166,6 +194,26 @@ def drop_gone(workspace: Path | None = None) -> None:
         change_app_state(lambda state: (_without(state, gone(state)), None), data)
 
 
+def _named(tabs: list[AppTab], title: str, shown: str | None) -> tuple[AppTab, bool]:
+    """The tab named `title`, opened in `tabs` when there is none, and whether it was."""
+    named = [each for each in tabs if each.name.casefold() == title.casefold()]
+    # Of several with the name, the person means the one they are on.
+    tab = next((each for each in named if each.id == shown), named[0] if named else None)
+    return (tab, False) if tab is not None else (_inserted(tabs, title, [], shown), True)
+
+
+def _place(tab: AppTab, files: list[str]) -> str | None:
+    """The audio file of the tab a sound goes after: the last of its own `files` there, or else the last there is."""
+    return next((each for each in reversed(tab.audio) if each in files), next(reversed(tab.audio), None))
+
+
+def _same_sound(draft: AppDraft, other: AppDraft) -> bool:
+    def sound(each: AppDraft) -> tuple[str, str, str]:
+        return each.tab, each.call.kind, (each.call.label or "").casefold()
+
+    return sound(draft) == sound(other)
+
+
 def _placed(state: AppState, making_id: str | None, files: list[str]) -> tuple[AppState, str | None]:
     """`state` with `files` in the place of the sound `making_id`, which they are, and the id of the tab that is in."""
     tabs, making = list(state.tabs), list(state.making)
@@ -195,13 +243,14 @@ def _without(state: AppState, dropped: set[str]) -> AppState:
     with nothing closes, and the one it opened from is shown again."""
     tabs, active = list(state.tabs), _active(state)
     left = [each for each in state.making if each.id not in dropped]
+    filled = {each.tab for each in state.drafts}
     for tab_id in {each.tab for each in state.making if each.id in dropped and each.opened}:
         other = next((at for at, each in enumerate(left) if each.tab == tab_id), None)
         if other is not None:
             left[other] = left[other].model_copy(update={"opened": True})
             continue
         at = next((at for at, each in enumerate(tabs) if each.id == tab_id and not each.audio), None)
-        if at is not None:
+        if at is not None and tab_id not in filled:
             del tabs[at]
             if active == tab_id:
                 active = tabs[max(at - 1, 0)].id if tabs else None
@@ -255,6 +304,10 @@ def _rename(after: Callable[[str], str | None], workspace: Path | None) -> None:
             each if each.after is None else each.model_copy(update={"after": after(each.after) or each.after})
             for each in state.making
         ]
+        drafts = [
+            each if each.after is None else each.model_copy(update={"after": after(each.after) or each.after})
+            for each in state.drafts
+        ]
         return state.model_copy(
             update={
                 "tabs": tabs,
@@ -262,6 +315,7 @@ def _rename(after: Callable[[str], str | None], workspace: Path | None) -> None:
                 "closed_folders": renamed(state.closed_folders),
                 "closed_reference_folders": renamed(state.closed_reference_folders),
                 "making": making,
+                "drafts": drafts,
             }
         )
 
@@ -283,7 +337,8 @@ def close_tab(tab: str, workspace: Path | None = None) -> AppTab:
             # As in the view: the tab after it comes into view, or the one before when it was the last.
             active = tabs[min(at, len(tabs) - 1)].id if tabs else None
         making = [each for each in state.making if each.tab != closed.id]
-        return state.model_copy(update={"tabs": tabs, "active": active, "making": making}), closed
+        drafts = [each for each in state.drafts if each.tab != closed.id]
+        return state.model_copy(update={"tabs": tabs, "active": active, "making": making, "drafts": drafts}), closed
 
     return change_app_state(change, data)[1]
 

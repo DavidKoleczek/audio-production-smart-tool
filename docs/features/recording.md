@@ -10,16 +10,16 @@ Audio Production records computer playback or microphone input directly into `.a
   - macOS: Not supported; raises `not-supported`.
 - `microphone`: Records an audio input device. Takes a device `id` or `name` (from listing recording devices), or uses the system default when omitted.
 
-Microphones are enumerated with [SoundCard](https://github.com/bastibe/SoundCard), which on Linux requires PulseAudio or PipeWire with its PulseAudio service. Microphone capture also uses SoundCard except on Windows, where WASAPI is used directly to support headsets that SoundCard refuses.
+On Linux, microphone recording requires PulseAudio or PipeWire with PulseAudio compatibility.
 
 ## Format and process model
 
-- Recordings are captured at 48 kHz and 16-bit in a dedicated child process. Windows buffers only 10 ms of system playback, so isolating capture prevents dropped audio.
+- Recordings capture at 48 kHz and 16-bit in a dedicated child process to prevent dropped audio.
 - The output file exists in `.audio-production/` from the moment recording starts.
 - The file extension sets the output format; omitting an extension defaults to `.flac`.
 - Omitting a name saves to `recordings/PC <n>.flac` or `recordings/Microphone <n>.flac`, incrementing past the highest existing number.
 - If the starting process exits for any reason, the child process stops cleanly and saves everything captured up to that point.
-- Recordings support pausing and resuming (omitting audio while paused), fixed durations, and live progress with peak meters over the last 30 seconds.
+- Recordings support pausing and resuming (omitting audio while paused), fixed durations, and live progress with peak meters.
 
 ## Per-program tracks on Windows
 

@@ -35,7 +35,7 @@ Workspace tools, settings tools, `upload_file`, recording control/status tools (
 - `list_audio()`: Calls library `list_audio`, runs `relink_audio` first if files changed since the last listing, and adds `revision` (from `app.json`) and any `likely` relink candidates.
 - `view_audio(name, bins=200, track=None)`: Calls library `view_audio`.
 - `move_audio(name, new_name)`, `copy_audio(name, new_name)`, `delete_audio(name)`, `create_folder(name)`, `move_folder(name, new_name)`, `delete_folder(name)`: Call the matching library functions with `numbered=True`. Operations on a file currently being recorded in the app (or a folder containing one) fail with `being-recorded`.
-- `upload_file(upload, name, offset, data)`: Writes a base64 chunk of a dropped or pasted file under a view-generated 16 to 64 lowercase hex ID.
+- `upload_file(upload, name, offset, data)`: Writes a base64 chunk of a dropped or pasted file under a view-generated upload ID.
 - `import_audio(upload, folder=None)`: Imports a completed upload via library `import_audio`.
 - `choose_audio(folder=None, folders=False)`: Opens the platform file or folder dialog and imports the selection.
 - `relink_audio(name)`: Confirms one `likely` relink candidate.
@@ -43,40 +43,38 @@ Workspace tools, settings tools, `upload_file`, recording control/status tools (
 
 ### Settings and workspace state
 
-- `read_app_settings()`, `save_app_settings(settings)`: Read or replace global `app-settings.json` (`theme`, `wide`/`medium` pane layouts for `files` and `chat`, `left_pane`, `audio_sort`, `chat_sort`, `reference_sorts`, `dialogs`, `recording_device`, and `hotkeys`). Saving refreshes active Windows hotkeys.
-- `read_app_state()`, `save_app_state(state)`: Read or replace workspace `app/app.json` (`closed_folders`, `closed_reference_folders`, `closed_chats`, `tabs`, `active`, `new_audio`, `making`, `sfx`, `revision`). Saves require matching `revision` and increment it; stale saves fail with `state-changed`. The first save creates `.agents/`.
+- `read_app_settings()`, `save_app_settings(settings)`: Read or replace global user settings (`app-settings.json`; see [Storage](06-storage.md#user-config-directory)). Saving refreshes active Windows hotkeys.
+- `read_app_state()`, `save_app_state(state)`: Read or replace workspace UI state (`app/app.json`; see [Storage](06-storage.md#app-workspace-data-agentsapp)). Saves require matching `revision` and increment it; stale saves fail with `state-changed`. The first save creates `.agents/`.
 
 ### Recording and hotkeys
 
 - `record_audio(source, device=None)`: Starts a recording in the app's workspace and returns it with its `id`.
-- `read_recordings()`: Returns all active app recordings across workspaces (`workspace`, `seconds`, latest `peaks`), any recordings that ended early with `error`, and `hotkey_failure`. Polled 10 times per second while displaying an active recording.
+- `read_recordings()`: Returns active app recordings across workspaces (`workspace`, `seconds`, latest `peaks`), any early-ended recordings with `error`, and `hotkey_failure`.
 - `pause_recording(id)`, `resume_recording(id)`, `stop_recording(id)`: Control an active recording and return the `read_recordings` payload. Unknown IDs fail with `not-recording`; `stop_recording` also clears an early-ended entry.
 - `save_track(recording, track)`: Saves a program track beside the recording in the app's workspace.
 - `list_recording_devices()`: Calls library `list_recording_devices`.
-- `read_hotkeys(hold=False)`: Returns whether global hotkeys are `supported` and per-action `problems` (`taken`, `used-twice`, `not-a-hotkey`). With `hold=True`, releases hotkeys for 2 seconds so the user can record a new key binding.
+- `read_hotkeys(hold=False)`: Returns whether global hotkeys are `supported` and per-action `problems` (`taken`, `used-twice`, `not-a-hotkey`). With `hold=True`, temporarily releases hotkeys so the user can record a new key binding.
 
 ### Reference library
 
 Entries return `name`, `path`, and `audio` (whether playable in the view).
 
 - `read_reference_library()`: Returns `pinned` entries, `used` references (up to 50 most recent in the workspace), and pinned `folders`.
-- `list_reference_folder(path, sort="name", after=None)`: Paginates files and subfolders in a pinned folder, skipping hidden entries, symlinked folders, `node_modules`, and `__pycache__`. With `sort="latest"`, files sort by modification time (newest first) while folders sort by name.
+- `list_reference_folder(path, sort="name", after=None)`: Paginates files and subfolders in a pinned folder. With `sort="latest"`, files sort by modification time (newest first) while folders sort by name.
 - `choose_references()`: Opens the platform file dialog and returns selected entries in `references`.
 - `pin_reference_folder()`: Opens the platform folder dialog and pins the chosen folder.
 - `pin_reference(path, pinned)`: Pins a file or unpins a file or folder.
 
-File and folder dialogs for `choose_references` and `pin_reference_folder` open at the last folder chosen in the workspace, or `.audio-production/`. `choose_audio` dialogs open at the last folder chosen or beside the workspace.
+### Chat and audio generation
 
-### Chat and sound effects
-
-- `produce_sfx(...)`: Starts a detached agent run (`origin="app"`). Accepts `prompt`, `audio_provider`, `sfx_model`, `duration_seconds`, `prompt_influence`, `loop`, `takes`, `new_flow`, `agent_provider`, `model`, `reasoning_effort`, `references`, and `chat`. Each reference must be an `upload` ID or a `path` offered by the app (workspace audio, library, pinned folder, or dialog selection); other paths fail with `not-offered`. Uploads are deleted once the run starts and kept if the request is refused. Returns `run_id`.
-- `create_chatgpt_sfx(...)`: Calls library `create_chatgpt_sfx` with `defaults=True` (`name`, `prompt`, `duration_seconds`, `loop`, `takes` and `tab`). Returns `SfxCreated` with the saved WAV records.
-- `create_elevenlabs_sfx(...)`: Calls library `create_elevenlabs_sfx` with `defaults=True` (`name`, `prompt`, `sfx_model`, `duration_seconds`, `prompt_influence`, `loop`, `takes`, `tab`, `agent_provider`) and returns `SfxCreated`. Completes even if the browser page closes.
-- `steer_sfx(message, run_id, references=[])`, `cancel_sfx(run_id)`, `rename_chat(name, run_id)`, `read_sfx_activity(after=None)`: Call the matching library functions.
+- `produce_audio(...)`: Starts a detached agent run (`origin="app"`) with the options of library [`produce_audio`](features/produce-audio.md#python-api) and returns `run_id`. Each reference must be an `upload` ID or a `path` offered by the app (`not-offered` otherwise); uploads are removed once the run starts.
+- `create_chatgpt_sfx(...)`, `create_elevenlabs_sfx(...)`, `create_elevenlabs_speech(...)`: Call the matching library functions with `defaults=True` and return `AudioCreated`. Calls finish saving even if the browser page closes.
+- `list_voices()`: Calls library `list_voices` and caches preview URLs for `audio-production://voice/`.
+- `steer_audio(message, run_id, references=[])`, `cancel_audio(run_id)`, `rename_chat(name, run_id)`, `read_audio_activity(after=None)`: Call the matching library functions.
 - `list_sfx_models()`: Returns `SFX_MODELS` and the default.
 - `list_intelligence_models()`, `list_agent_providers()`, `list_audio_providers()`: Call the matching library functions.
-- `sign_in_audio_provider(agent_provider)`: Runs `sign-in-audio-provider` in a terminal window and returns once it is done. Only on Windows. Fails with `mcp-not-signed-in`.
-- `read_elevenlabs_key()`, `enter_elevenlabs_key()`, `clear_elevenlabs_key()`: Read status, prompt for, or remove the saved ElevenLabs API key without passing the key over MCP. `enter_elevenlabs_key` opens a local Tk input dialog on the server.
+- `sign_in_audio_provider(agent_provider)`: Runs `sign-in-audio-provider` in a terminal window (Windows only) and returns once done. Fails with `mcp-not-signed-in`.
+- `read_elevenlabs_key()`, `enter_elevenlabs_key()`, `clear_elevenlabs_key()`: Read status, prompt for (via a local Tk dialog on the server), or remove the saved ElevenLabs API key without passing the key over MCP.
 
 ### Windows app
 
@@ -90,8 +88,9 @@ These ask the [Windows app](07-windows-app.md) that started the server. All but 
 
 ## Resources
 
-The view reads audio as base64 chunks (up to 4 MiB per read from byte `offset`, default 0, with total `size` in `_meta`) and plays it through Blob object URLs (`blob:` is declared in `_meta.ui.csp.resourceDomains`). Chunking avoids Chrome's 128 MiB single-message limit.
+The view reads audio as base64 chunks (up to 4 MiB per read from byte `offset`, default 0, with total `size` in `_meta`) and plays it through Blob object URLs (`blob:` is declared in `_meta.ui.csp.resourceDomains`). Chunking keeps each MCP message within host size limits.
 
 - `ui://audio-production/app`: Compiled single-file HTML view (`app_view()`).
 - `audio-production://audio/{+name}{?offset,track}`: Workspace audio file, or a specific `track` of a recording. Refused if the file is not in the workspace listing. `.aiff`, `.aif`, and `.wma` files are transcoded to temporary FLAC files for browser playback.
 - `audio-production://reference/{path}{?offset}`: Playable reference audio file offered by the app, streamed the same way.
+- `audio-production://voice/{id}{?offset}`: Preview clip of one of the user's ElevenLabs voices, fetched and cached by the server and streamed the same way.

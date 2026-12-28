@@ -9,8 +9,8 @@ import sys
 
 import pytest
 
-from audio_production.capabilities.produce_sfx.agent_setup import agent_request
-from audio_production.capabilities.produce_sfx.storage.files import located
+from audio_production.capabilities.produce_audio.agent_setup import agent_request
+from audio_production.capabilities.produce_audio.storage.files import located
 from audio_production.core.skill import DISTRIBUTION
 from audio_production.intelligence.interface import agent_environment
 

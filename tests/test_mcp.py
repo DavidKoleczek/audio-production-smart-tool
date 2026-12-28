@@ -12,7 +12,7 @@ from typing import Any
 from mcp.server.apps import APP_MIME_TYPE, EXTENSION_ID
 import pytest
 
-from audio_production.capabilities.app.tools import AUDIO_FILE, REFERENCE_FILE, VIEW_URI
+from audio_production.capabilities.app.tools import AUDIO_FILE, REFERENCE_FILE, VIEW_URI, VOICE_PREVIEW
 from audio_production.capabilities.app.view_tools import VIEW_TOOLS
 from audio_production.schemas import AUDIO_FOLDER
 
@@ -126,6 +126,10 @@ def test_an_mcp_apps_host_gets_the_view_and_the_tools_it_calls_on_the_workspace_
     assert set(tools) == {"open_app", *VIEW_TOOL_NAMES}
     assert all(tools[name]["_meta"]["ui"]["visibility"] == ["app"] for name in VIEW_TOOL_NAMES)
     assert [resource["uri"] for resource in resources] == [VIEW_URI]
-    assert [template["uriTemplate"] for template in templates] == [AUDIO_FILE.uri_template, REFERENCE_FILE.uri_template]
+    assert [template["uriTemplate"] for template in templates] == [
+        AUDIO_FILE.uri_template,
+        REFERENCE_FILE.uri_template,
+        VOICE_PREVIEW.uri_template,
+    ]
     assert (listed["workspace"], listed["directory"]) == (str(tmp_path), str(tmp_path / AUDIO_FOLDER))
     assert "http://127.0.0.1:" in opened

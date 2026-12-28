@@ -42,6 +42,12 @@ function worded(error: AppError): string | null {
       return "A window asking for something is already open. It may be behind another window.";
     case "bad-key":
       return "That is not an API key. Copy it again and paste it whole.";
+    case "no-api-key":
+      return "No ElevenLabs API key is set. Add one in Settings to use speech.";
+    case "no-such-voice":
+      return "That voice isn't in your ElevenLabs voices anymore. Pick another voice.";
+    case "provider-busy":
+      return "ElevenLabs is busy right now. Try again in a moment.";
     case "no-credential-store":
       return "This computer has no credential store to keep the key in. Set ELEVENLABS_API_KEY in the environment the app is started in instead.";
     case "already-running":

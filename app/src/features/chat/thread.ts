@@ -1,7 +1,12 @@
 import { useSyncExternalStore } from "react";
 
 import type { IconName } from "@/components/ui/icon";
-import type { RunEvent, RunRecord, RunUsage, SfxCall } from "@/connection/api";
+import type {
+  RunEvent,
+  RunRecord,
+  RunUsage,
+  AudioCall,
+} from "@/connection/api";
 import { useActivity, type Activity } from "@/features/chat/activity";
 import type { SessionAgent } from "@/features/chat/agents";
 import { callName } from "@/features/chat/calls";
@@ -14,8 +19,9 @@ const ELEVENLABS = "elevenlabs";
 const LISTEN = "listen";
 // The tool's own commands that make a sound and save a take, which read better as the sound than as the command.
 const CREATE =
-  /audio-production(?:\.cmd)?\s+create-(?:elevenlabs|chatgpt)-sfx\b/;
+  /audio-production(?:\.cmd)?\s+create-(?:elevenlabs-sfx|chatgpt-sfx|elevenlabs-speech)\b/;
 const SAVE = /audio-production(?:\.cmd)?\s+save-sfx\b/;
+const DRAFT_FLAG = /(?:^|\s)--draft(?:\s|$)/;
 // The tool's own command an agent names its chat with, and nothing else but a change to the workspace's folder before it.
 const NAMES_CHAT =
   /^\s*(?:cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|"']+)\s*&&\s*)?audio-production(?:\.cmd)?\s+rename-chat(?:\s+(?:"[^"]*"|'[^']*'|[^\s;&|"']+))*\s*$/;
@@ -24,6 +30,7 @@ const NAMED = /--name\s+("[^"]+"|'[^']+'|\S+)/;
 const WHOLE_PATH = /^(?:[a-z]:)?[\\/]/i;
 const AUDIO_FOLDER = /^\.audio-production\//;
 const PROMPTED = /--prompt\s+("(?:[^"\\]|\\.)+"|'[^']+')/;
+const TEXT_ARG = /--text\s+("(?:[^"\\]|\\.)+"|'[^']+')/;
 
 type Words = { done: string; doing: string; icon: IconName };
 
@@ -114,6 +121,11 @@ const LISTENED: Words = {
   icon: "speaker",
 };
 const CREATED: Words = { done: "Made", doing: "Making", icon: "waveform" };
+const DRAFTED: Words = {
+  done: "Drafted",
+  doing: "Drafting",
+  icon: "file-edit",
+};
 const SAVED: Words = { done: "Saved", doing: "Saving", icon: "waveform" };
 // The arguments that name what a call works on, in the order they are looked for.
 const TARGET_ARGUMENTS = [
@@ -161,6 +173,8 @@ export type Block =
       key: string;
       sender: string;
       text: string;
+      /** Whether a separate exact transcript accompanied this request. */
+      hasTranscript?: boolean;
       /** The names of the files that came with it. */
       references: string[];
       /** Whether it was sent to the agent while it worked. */
@@ -182,7 +196,7 @@ export type Block =
   | {
       kind: "call";
       key: string;
-      call: SfxCall;
+      call: AudioCall;
       /** Whether the call is kept, and not only asked for by a command that has yet to begin. */
       kept: boolean;
     }
@@ -309,6 +323,7 @@ function toolStep(
   runId: string,
   event: RunEvent,
   labels: ReadonlyMap<string, string>,
+  draftRun: boolean,
 ): Step {
   const data = record(event.data.data);
   const name = text(data.tool_name) ?? "";
@@ -332,7 +347,11 @@ function toolStep(
     words.icon === "terminal" &&
     (CREATE.test(command) || SAVE.test(command))
   ) {
-    words = CREATE.test(command) ? CREATED : SAVED;
+    words = CREATE.test(command)
+      ? draftRun || DRAFT_FLAG.test(command)
+        ? DRAFTED
+        : CREATED
+      : SAVED;
     target = argument(command, NAMED) ?? "";
   } else {
     target = targetOf(name, input);
@@ -369,10 +388,12 @@ function argument(command: string, pattern: RegExp): string | null {
  * The call a command is about to make, as far as the command says. It stands in for the call until that is kept, which
  * is a moment after the command begins, and an agent provider may run the commands it is given one after another.
  */
-function asked(runId: string, callId: string, event: RunEvent): SfxCall {
+function asked(runId: string, callId: string, event: RunEvent): AudioCall {
   const command = commandOf(event);
+  const isSpeech = command.includes("create-elevenlabs-speech");
   return {
     id: callId,
+    kind: isSpeech ? "speech" : "sfx",
     audio_provider: command.includes("create-chatgpt-sfx")
       ? "chatgpt"
       : "elevenlabs",
@@ -385,9 +406,10 @@ function asked(runId: string, callId: string, event: RunEvent): SfxCall {
     node_id: null,
     node_url: null,
     label: argument(command, NAMED),
-    prompt: argument(command, PROMPTED),
+    prompt: argument(command, isSpeech ? TEXT_ARG : PROMPTED),
     model: null,
     parameters: { duration_seconds: null, prompt_influence: null, loop: null },
+    speech: null,
     takes: [],
     status: "running",
     error: null,
@@ -432,7 +454,7 @@ function latestOf(times: string[]): string | null {
 }
 
 /** What a run's sounds cost, from the calls it made; none when it made no sound that says. */
-function creditsOf(calls: SfxCall[]): number | null {
+function creditsOf(calls: AudioCall[]): number | null {
   const costs = calls.flatMap((call) =>
     call.takes.flatMap((take) => (take.credits === null ? [] : [take.credits])),
   );
@@ -443,7 +465,7 @@ function creditsOf(calls: SfxCall[]): number | null {
 function turnOf(
   run: RunRecord,
   events: RunEvent[],
-  calls: SfxCall[],
+  calls: AudioCall[],
   number: number,
   newSession: boolean,
   labels: ReadonlyMap<string, string>,
@@ -453,6 +475,7 @@ function turnOf(
   );
   // A run's last event is written before its record says it ended.
   const live = run.status === "running" && !over;
+  const draftRun = run.request.draft === true;
   const turn: Turn = {
     id: run.id,
     number,
@@ -464,6 +487,7 @@ function turnOf(
         key: `${run.id}:asked`,
         sender: sender(run.origin),
         text: run.prompt,
+        hasTranscript: run.request.transcript === true,
         references: attached(run.request.references),
         steering: false,
         failed: null,
@@ -543,7 +567,8 @@ function turnOf(
         // A command that makes sounds shows as their cards in place of a step, and one that goes on with a sound as
         // the card it has.
         const command = commandOf(event);
-        const creates = CREATE.test(command);
+        const creates =
+          CREATE.test(command) && !draftRun && !DRAFT_FLAG.test(command);
         const made = calls.filter((call) => call.tool_call_id === callId);
         const goesOn = calls.some((call) => call.resumed_by.includes(callId));
         const waiting =
@@ -575,7 +600,7 @@ function turnOf(
           }
         } else if (!goesOn && !NAMES_CHAT.test(command)) {
           // The name an agent gives its chat shows as the chat's, and not as a step.
-          const step = toolStep(run.id, event, labels);
+          const step = toolStep(run.id, event, labels, draftRun);
           byKey.set(step.key, step);
           turn.steps.push(step);
           stepsIn(event.time).steps.push(step);
@@ -676,7 +701,7 @@ function threadsOf(activity: Activity): Thread[] {
         : [[call.node_id, call.label] as const],
     ),
   );
-  const callsOf = new Map<string, SfxCall[]>();
+  const callsOf = new Map<string, AudioCall[]>();
   for (const call of activity.calls) {
     if (call.run_id !== null) {
       callsOf.set(call.run_id, [...(callsOf.get(call.run_id) ?? []), call]);

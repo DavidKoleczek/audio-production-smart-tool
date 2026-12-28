@@ -21,6 +21,7 @@ export function Segmented<Value extends string>({
   label,
   size = "md",
   full = false,
+  disabled = false,
   className,
 }: {
   value: Value | null;
@@ -29,11 +30,13 @@ export function Segmented<Value extends string>({
   label: string;
   size?: "sm" | "md";
   full?: boolean;
+  disabled?: boolean;
   className?: string;
 }) {
   return (
     <RadioGroup
       value={value}
+      disabled={disabled}
       onValueChange={(next) => onChange(next as Value)}
       aria-label={label}
       className={cn(
@@ -47,7 +50,7 @@ export function Segmented<Value extends string>({
           key={option.value}
           value={option.value}
           className={cn(
-            "inline-flex cursor-default items-center justify-center gap-1.5 rounded-sm border border-transparent text-label whitespace-nowrap text-ink-muted transition-colors select-none hover:text-ink data-checked:border-accent-ink data-checked:bg-accent-soft data-checked:text-ink",
+            "inline-flex cursor-default items-center justify-center gap-1.5 rounded-sm border border-transparent text-label whitespace-nowrap text-ink-muted transition-colors select-none hover:text-ink data-checked:border-accent-ink data-checked:bg-accent-soft data-checked:text-ink data-disabled:pointer-events-none data-disabled:text-ink-faint data-disabled:data-checked:border-line data-disabled:data-checked:bg-panel data-disabled:data-checked:text-ink-muted",
             size === "sm" ? "h-4.5 px-2" : "h-5.5 px-3",
             full && "flex-1",
           )}

@@ -1,15 +1,15 @@
 import { Icon } from "@/components/ui/icon";
-import type { SfxCall } from "@/connection/api";
+import type { AudioCall } from "@/connection/api";
 import type { CallEdit } from "@/features/chat/calls";
-import type { SoundSettings } from "@/features/chat/chat";
-import { SfxCallEditor } from "@/features/chat/SfxCallEditor";
+import type { InsertedSound } from "@/features/chat/chat";
+import { AudioCallEditor } from "@/features/chat/AudioCallEditor";
 import { promptKey, toggleOpened, useOpened } from "@/features/chat/thread";
 import { baseName } from "@/lib/paths";
 import { cn } from "@/lib/utils";
 
 /**
- * The prompt a sound was last made from, along the bottom of its row in a tab. It opens to the call that made it, with
- * its prompt and parameters open to change.
+ * The prompt or transcript a sound was last made from, along the bottom of its row in a tab. It opens to the call that
+ * made it, with its text and settings open to change.
  */
 export function SoundPrompt({
   name,
@@ -19,18 +19,19 @@ export function SoundPrompt({
 }: {
   /** The audio file's. */
   name: string;
-  call: SfxCall;
-  onInsert: (message: string, settings: SoundSettings) => void;
+  call: AudioCall;
+  onInsert: (inserted: InsertedSound) => void;
   onGenerate: (edit: CallEdit) => Promise<void>;
 }) {
   const key = promptKey(name);
   const open = useOpened()[key] ?? false;
+  const label = call.kind === "speech" ? "Transcript" : "Prompt";
   return (
     <>
       <button
         type="button"
         aria-expanded={open}
-        aria-label={`The prompt that made ${baseName(name)}`}
+        aria-label={`The ${label.toLowerCase()} that made ${baseName(name)}`}
         onClick={() => toggleOpened(key, !open)}
         className="flex h-7 w-full shrink-0 items-center gap-1.5 border-t border-line px-2.5 text-left text-label -outline-offset-2 hover:bg-hover"
       >
@@ -41,7 +42,7 @@ export function SoundPrompt({
             !open && "-rotate-90",
           )}
         />
-        <span className="shrink-0">Prompt</span>
+        <span className="shrink-0">{label}</span>
         {!open && (
           <span className="min-w-0 truncate font-normal text-ink-muted">
             {call.prompt}
@@ -55,7 +56,7 @@ export function SoundPrompt({
           onKeyDown={(event) => event.stopPropagation()}
           className="cursor-auto border-t border-line select-text"
         >
-          <SfxCallEditor
+          <AudioCallEditor
             key={call.id}
             call={call}
             onClose={() => toggleOpened(key, false)}

@@ -69,6 +69,10 @@ class AgentRequest(BaseModel):
         "provider. Each is connected before the prompt is sent, and a run whose server is not signed in does not "
         "start.",
     )
+    denied_mcp_servers: list[McpServer] = Field(
+        default_factory=list,
+        description="MCP servers whose tools the agent does not get, also when the person set one of the name up",
+    )
 
 
 class AgentEvent(BaseModel):

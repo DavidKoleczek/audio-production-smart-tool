@@ -46,7 +46,7 @@ After a sound is renamed:
 
 - Making an ElevenLabs retake runs the sound's existing ElevenLabs node and saves under the new name, updating the node label.
 - The old name is free; a new sound created with that name gets its own node.
-- An agent continuing a session is informed of renames and deletions since its previous request. Passing an old name to a function fails with the new name in the error message (tracked in `.agents/moves.json`, up to the last 500 renames and deletes).
+- An agent continuing a session is informed of renames and deletions since its previous request. Passing an old name fails with the new name in the error message (recent moves are tracked in `.agents/moves.json`).
 - Existing chat message text keeps the name originally written.
 
 ## Relinking moved files

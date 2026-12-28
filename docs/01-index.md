@@ -3,13 +3,15 @@
 Documentation for Audio Production, an audio creation and editing workspace exposed as a Python library, CLI, and MCP App.
 
 - [Vision](00-vision.md): What Audio Production is, its goals, and its principles.
-- [Getting started](02-getting-started.md): Install the tool, sign in to providers, open the app, and make a first sound effect.
+- [Getting started](02-getting-started.md): Install the tool, sign in to providers, open the app, and make your first sound.
 
 ## Features
 
 Each feature page covers behavior, Python library API, and CLI commands for that area.
 
-- [Sound effects](features/sound-effects.md): Agent-driven and direct generation with ElevenLabs or ChatGPT, chats, references, flows, retakes, and credits.
+- [Producing audio](features/produce-audio.md): Sound effects and speech made by an agent, transcripts, drafts, chats, steering, and references.
+- [Sound effects](features/sound-effects.md): Direct generation with ElevenLabs or ChatGPT, flows, retakes, and credits.
+- [Speech](features/speech.md): Direct speech generation in your ElevenLabs voices, effects, and formats.
 - [Recording](features/recording.md): Recording computer audio and microphones, per-program tracks on Windows, and saving tracks.
 - [Speech to text](features/speech-to-text.md): Transcribing audio and video files with word-level timestamps.
 - [App](features/app.md): Browser and MCP App views, playback, workspace switching, chat references, hotkeys, and shortcuts.

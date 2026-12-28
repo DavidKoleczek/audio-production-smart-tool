@@ -1,12 +1,14 @@
 ---
 smart_tool_format: 1
 name: audio-production
-version: 0.3.0
+version: 0.4.0
 description: >-
   Audio creation and editing workspace
 use_cases:
   - >-
     Make sound effects from a description, with an agent that uses ElevenLabs or ChatGPT and saves them into the project
+  - >-
+    Make speech from a script or a description, in the user's own ElevenLabs voices
   - >-
     Play a project's audio, such as music, voice, and sound effects, several files side by side
   - >-
@@ -39,45 +41,52 @@ requires:
     install: https://developers.openai.com/codex/plugins/
   - name: elevenlabs-sign-in
     purpose: >-
-      Each agent provider signed in once to ElevenLabs's MCP server, for making audio with ElevenLabs.
+      Each agent provider signed in once to ElevenLabs's MCP server, for making sound effects with ElevenLabs.
       `audio-production list-audio-providers` says which are, and `sign-in-audio-provider` signs one in.
     optional: true
     install: https://elevenlabs.io/docs/eleven-api/resources/mcp-server
   - name: elevenlabs-api-key
     purpose: >-
-      ELEVENLABS_API_KEY, or a key saved in the app settings, with Speech to Text access, for speech-to-text.
+      ELEVENLABS_API_KEY, or a key saved in the app settings, with Text to Speech and Voices access for speech, and
+      Speech to Text access for speech-to-text.
     optional: true
     install: https://elevenlabs.io/app/developers/api-keys
 ---
 
-Makes sound effects from a description, records computer audio or a microphone, transcribes audio or video files, and plays a project's audio files in an app.
+Makes sound effects from a description and speech in the user's own voices, records computer audio or a microphone, transcribes audio or video files, and plays a project's audio files in an app.
 
 ## When to use it
 
 - The user wants sound effects made and saved into their project.
+- The user wants a text spoken, such as narration, dialogue, or an announcement.
 - The user wants to record what their computer plays, or a microphone.
 - The user wants to transcribe an audio or video file, or get word timestamps (such as for captions).
 - The user wants to see, listen to, or compare the audio files in a project.
 - The user wants to rename, move, copy, delete, or bring in audio files.
 
-It does not currently make music or speech, or edit audio.
+It does not currently make music, or edit audio.
 
 ## Setup
 
 Before the first sound effect on a machine, run `list-agent-providers` and `list-audio-providers`.
 For ElevenLabs the user runs `sign-in-audio-provider` once per agent provider.
 For ChatGPT, install the codex extra, sign in to Codex with ChatGPT and enable the Sound plugin.
+For speech, the user sets an ElevenLabs API key in `ELEVENLABS_API_KEY` or in the app settings. Never ask them to paste it into the chat.
 
-## Making sound effects
+## Making sound effects and speech
 
-Use `produce-sfx`. Describe the sound the user wants and any details, such as its duration, in plain words. 
-The agent writes the prompts, makes the sounds and checks them. Use `--audio-provider chatgpt` for Sound or `--audio-provider elevenlabs` for ElevenLabs.
+Use `produce-audio`. Describe the sound the user wants and any details, such as its duration, in plain words. 
+The agent writes the prompts, makes the sounds and checks them. For sound effects, use `--audio-provider chatgpt` for Sound or `--audio-provider elevenlabs` for ElevenLabs.
 Pass each file the user gives for it, such as an image, a script, or a clip, with `--reference`.
-One request can ask for several sounds. To change a sound, run `produce-sfx` again and say what to change: its agent remembers the conversation.
+One request can ask for several sounds. To change a sound, run `produce-audio` again and say what to change: its agent remembers the conversation.
 
-When the user gives the exact prompt or asks for no agent, use `create-chatgpt-sfx` for WAV or `create-elevenlabs-sfx` for MP3.
+When the user gives the exact words to speak, pass them in a file with `--transcript-file`, so nothing else is said.
+Speech is in a voice the user made or saved in ElevenLabs. `list-voices` prints them.
 
-ElevenLabs charges for each take. Do not resubmit a failed, blocked or unconfirmed Sound generation.
+When the user gives the exact prompt or asks for no agent, use `create-chatgpt-sfx` for WAV or `create-elevenlabs-sfx` for MP3, and `create-elevenlabs-speech` for speech.
+When the user wants to look over the settings before anything is charged, pass `--draft`. It fills the sounds in as forms in the app.
+
+ElevenLabs charges for each take. Do not run a request again that may have been charged, and do not resubmit a failed, blocked or unconfirmed Sound generation.
 
 ## Recording
 
@@ -101,7 +110,7 @@ If files were moved without them, run `relink-audio`.
 `app` serves the app in a browser, and `mcp` serves it in a host that renders MCP Apps.
 `open-tab` chooses what the app shows. It does not open the app.
 
-`produce-sfx` shows each sound it makes in a tab. Do the same with other audio you make, bring in, or change for the user:
+`produce-audio` shows each sound it makes in a tab. Do the same with other audio you make, bring in, or change for the user:
 
 - `list-tabs` prints the open tabs and the audio in each.
 - When the audio goes with the clips of an open tab, add it there with `open-tab --tab <id> --add --audio <name>`.

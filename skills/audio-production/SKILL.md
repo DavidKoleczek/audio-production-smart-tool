@@ -1,12 +1,12 @@
 ---
 name: audio-production
 description: >-
-  Makes sound effects from a description, saves them into the project, records computer audio or a microphone, transcribes audio or video files, and plays the project's audio files in an app.
-  Use when the user wants a sound effect (such as a door slam, an ambience loop, or a UI or game sound), record audio, or a transcript or word timestamps for a recording.
-  Not currently for generating music or speech, or editing audio.
+  Makes sound effects from a description and speech in the user's own ElevenLabs voices, saves them into the project, records computer audio or a microphone, transcribes audio or video files, and plays the project's audio files in an app.
+  Use when the user wants a sound effect (such as a door slam, an ambience loop, or a UI or game sound), a text spoken (such as narration or dialogue), record audio, or a transcript or word timestamps for a recording.
+  Not currently for generating music, or editing audio.
 license: MIT
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
 ---
 
 # Using audio-production

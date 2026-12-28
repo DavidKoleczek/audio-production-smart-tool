@@ -1,4 +1,4 @@
-import type { SfxCall } from "@/connection/api";
+import type { AudioCall } from "@/connection/api";
 import { callName } from "@/features/chat/calls";
 import type { Thread } from "@/features/chat/thread";
 
@@ -13,12 +13,12 @@ export type EarlierPrompt = {
 };
 
 /**
- * The prompts a new chat can start from, newest first: what each chat was started with, and what each sound was last
+ * The prompts a new chat can start from, newest first: what each chat was started with, and what each sound effect was last
  * made from. What was asked later in a chat is left out, since it says little away from the rest of the chat.
  */
 export function earlierPrompts(
   threads: Thread[],
-  calls: SfxCall[],
+  calls: AudioCall[],
 ): EarlierPrompt[] {
   const asked = threads.flatMap(({ key, turns, sounds }): EarlierPrompt[] => {
     const first = turns[0]?.blocks.find((block) => block.kind === "message");
@@ -35,7 +35,8 @@ export function earlierPrompts(
         ]
       : [];
   });
-  const lastOf = new Map(calls.map((call) => [callName(call), call]));
+  const effects = calls.filter(({ kind }) => kind === "sfx");
+  const lastOf = new Map(effects.map((call) => [callName(call), call]));
   const made = [...lastOf].map(([tag, call]): EarlierPrompt => ({
     key: call.id,
     from: "sound",

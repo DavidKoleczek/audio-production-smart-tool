@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { LoadingMark } from "@/components/ui/loading-mark";
 import { Markdown } from "@/components/ui/markdown";
-import type { SfxCall } from "@/connection/api";
+import type { AudioCall } from "@/connection/api";
 import { revealed, type Pending } from "@/features/chat/chat";
 import { ReferenceChips } from "@/features/chat/ReferenceChips";
 import {
@@ -12,7 +12,7 @@ import {
   RunResult,
   SessionDivider,
 } from "@/features/chat/RunParts";
-import { SfxCallCard } from "@/features/chat/SfxCallCard";
+import { AudioCallCard } from "@/features/chat/AudioCallCard";
 import { StepBlock } from "@/features/chat/StepBlock";
 import {
   toggleOpened,
@@ -34,12 +34,14 @@ const REVEALED_MS = 1600;
 function Message({
   sender,
   text,
+  hasTranscript = false,
   references,
   steering = false,
   failed = null,
 }: {
   sender: string;
   text: string;
+  hasTranscript?: boolean;
   /** The names of the files that came with it. */
   references: string[];
   steering?: boolean;
@@ -47,7 +49,15 @@ function Message({
 }) {
   return (
     <li className="flex max-w-[86%] shrink-0 flex-col items-end gap-1 self-end">
-      <span className="text-caption text-ink-muted">{sender}</span>
+      <span className="flex items-center gap-1.5 text-caption text-ink-muted">
+        {hasTranscript && (
+          <span className="inline-flex items-center gap-1 rounded-sm bg-accent-soft px-1.5 py-0.5 text-accent-ink">
+            <Icon name="microphone" />
+            Transcript
+          </span>
+        )}
+        <span>{sender}</span>
+      </span>
       <p
         className={cn(
           "rounded-lg border bg-field px-3 py-1.5 wrap-break-word whitespace-pre-wrap",
@@ -86,7 +96,7 @@ function TurnBlock({
   turn: Turn;
   block: Block;
   opened: Record<string, boolean>;
-  onOpenCall: (call: SfxCall) => void;
+  onOpenCall: (call: AudioCall) => void;
 }) {
   switch (block.kind) {
     case "message":
@@ -94,6 +104,7 @@ function TurnBlock({
         <Message
           sender={block.sender}
           text={block.text}
+          hasTranscript={block.hasTranscript}
           references={block.references}
           steering={block.steering}
           failed={block.failed}
@@ -121,7 +132,7 @@ function TurnBlock({
     case "call":
       return (
         <li className="shrink-0">
-          <SfxCallCard
+          <AudioCallCard
             call={block.call}
             onOpen={block.kept ? () => onOpenCall(block.call) : undefined}
           />
@@ -154,7 +165,7 @@ export function ThreadView({
   reveal: string | null;
   /** What a model is called, by its id. */
   label: (model: string) => string;
-  onOpenCall: (call: SfxCall) => void;
+  onOpenCall: (call: AudioCall) => void;
 }) {
   const opened = useOpened();
   const list = useRef<HTMLOListElement>(null);
@@ -260,6 +271,7 @@ export function ThreadView({
             <Message
               sender="You"
               text={pending.text}
+              hasTranscript={pending.hasTranscript}
               references={pending.references.map(({ name }) => name)}
             />
             <li className="flex shrink-0 items-center gap-2 text-label text-ink-muted">

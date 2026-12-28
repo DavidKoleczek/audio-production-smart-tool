@@ -8,6 +8,7 @@ from mcp.types import Resource, ResourceTemplate, Tool
 VIEW_URI = "ui://audio-production/app"
 AUDIO_FILE_PREFIX = "audio-production://audio/"
 REFERENCE_PREFIX = "audio-production://reference/"
+VOICE_PREVIEW_PREFIX = "audio-production://voice/"
 APP_ONLY = {"ui": {"resourceUri": VIEW_URI, "visibility": ["app"]}}
 # What each view tool that works in the app's workspace takes, so a call sent as the app switched is refused rather
 # than made in the other workspace.
@@ -52,4 +53,9 @@ REFERENCE_FILE = ResourceTemplate(
     uri_template=f"{REFERENCE_PREFIX}{{path}}{{?offset}}",
     description="An audio file the app offers to attach to a message, by its absolute path, for playing as an audio file "
     "of the workspace is.",
+)
+VOICE_PREVIEW = ResourceTemplate(
+    name="Voice preview",
+    uri_template=f"{VOICE_PREVIEW_PREFIX}{{id}}{{?offset}}",
+    description="The preview clip of one of the user's ElevenLabs voices, by its ID, for playing in the app's view.",
 )

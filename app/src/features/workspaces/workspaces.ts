@@ -10,7 +10,7 @@ import {
   type AppWorkspaces,
 } from "@/connection/api";
 import { describe } from "@/connection/errors";
-import { forgetSfxActivity } from "@/features/chat/activity";
+import { forgetAudioActivity } from "@/features/chat/activity";
 import { forgetChat } from "@/features/chat/chat";
 import { forgetGenerating } from "@/features/chat/generating";
 import { forgetThreads } from "@/features/chat/thread";
@@ -54,7 +54,7 @@ function forgetWorkspace() {
   forgetPlayback();
   forgetWaveforms();
   forgetAudio();
-  forgetSfxActivity();
+  forgetAudioActivity();
   forgetThreads();
   forgetChat();
   forgetGenerating();

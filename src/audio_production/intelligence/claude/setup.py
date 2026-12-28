@@ -84,7 +84,9 @@ def claude_options(request: AgentRequest) -> ClaudeAgentOptions:
         env=environment,
         mcp_servers={server.name: mcp_config(server) for server in request.mcp_servers},
         disallowed_tools=[
-            f"mcp__{server.name}__{tool}" for server in request.mcp_servers for tool in server.disabled_tools
+            *(f"mcp__{server.name}__{tool}" for server in request.mcp_servers for tool in server.disabled_tools),
+            # A server's name alone stands for all its tools.
+            *(f"mcp__{server.name}" for server in request.denied_mcp_servers),
         ],
     )
     if request.session_directory is not None:

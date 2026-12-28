@@ -21,6 +21,7 @@ import {
 } from "@/features/chat/agents";
 import { updatePicks } from "@/features/chat/chat";
 import { ParameterRow } from "@/features/chat/SoundParameters";
+import { cn } from "@/lib/utils";
 
 /** What a list of the models has for one, whose id is its agent provider's own. */
 function valueOf(entry: Agent["entry"]): string {
@@ -45,6 +46,7 @@ export function AgentPicker({
   runsOn,
   onPick,
   returnFocus,
+  disabled = false,
 }: {
   /** Null when none can go on in the conversation in view, as before the models are read. */
   agent: Agent | null;
@@ -54,16 +56,18 @@ export function AgentPicker({
   onPick: (agent: SessionAgent) => void;
   /** What takes the focus once the menu closes. */
   returnFocus: RefObject<HTMLElement | null>;
+  disabled?: boolean;
 }) {
   const offered = models?.models ?? [];
   const providers = [...new Set(offered.map((model) => model.agent_provider))];
+  const unavailable = disabled || offered.length === 0;
   return (
-    <Menu>
+    <Menu key={unavailable ? "disabled" : "enabled"}>
       <MenuTrigger
         render={
           <Button
             size="sm"
-            disabled={offered.length === 0}
+            disabled={unavailable}
             aria-label="Agent and reasoning effort"
             // The sound's settings beside it give way first.
             className="max-w-3/5"
@@ -75,7 +79,11 @@ export function AgentPicker({
             (offered.length > 0 ? "Pick a model" : "No agent")}
         </span>
         {agent && (
-          <span className="text-ink-muted">{effortLabel(agent.effort)}</span>
+          <span
+            className={cn(unavailable ? "text-ink-faint" : "text-ink-muted")}
+          >
+            {effortLabel(agent.effort)}
+          </span>
         )}
       </MenuTrigger>
       <MenuContent

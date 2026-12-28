@@ -13,16 +13,25 @@ A tab is a named list of workspace audio files shown together in the app for lis
 
 ## New marks and generation placeholders
 
-- Every file saved by `create-elevenlabs-sfx` or `create-chatgpt-sfx` is marked as new, along with every tab containing it.
-- A sound's new mark clears when the user clicks it, plays it, or leaves a tab containing it. A tab's new mark clears when clicked or when none of its sounds remains marked new.
-- When `create-elevenlabs-sfx` or `create-chatgpt-sfx` is called with `tab`, the app reserves a placeholder (`making`) in that tab for each requested take as soon as generation starts and brings the tab into view. Placeholders appear after existing takes of the same sound, or at the end of the tab.
-- If generation fails or its process dies, placeholders are removed, and a tab opened solely for that call is closed. If the user closes the tab while generation is running, files still save to the workspace without reopening a tab.
+- Files saved by `create-elevenlabs-sfx`, `create-chatgpt-sfx`, or `create-elevenlabs-speech` are marked as new, along with every tab containing them.
+- A sound's new mark clears when clicked, played, or when leaving its tab. A tab's new mark clears when clicked or when none of its sounds remains new.
+- Calling a generation command with `tab` shows loading placeholders for each take while generating and brings that tab into view.
+- If generation fails or its process exits early, placeholders are removed, and a tab opened solely for that call is closed. Closing the tab mid-generation still saves the files without reopening the tab.
+
+## Drafts
+
+Drafts stage editable generation forms in a tab without generating audio yet. They are created by passing `draft` to a generation or `produce-audio` command, or with the Add button in a tab.
+
+- Each form holds the sound's name, prompt or text, settings, and take count (pre-filled with inherited settings for retakes).
+- Forms persist across reloads, can be edited in place, and generate directly without an agent when Generate is pressed.
+- Command drafts appear in the requested `tab` (or the active tab when omitted), bring it into view, and replace any existing draft for the same sound in that tab.
+- Closing a tab discards its drafts.
 
 ## Live synchronization
 
-- An open app checks the workspace every second; when `revision` in `app.json` advances, the view reloads tab state within about a second.
-- All external tab updates acquire `app.json.lock` beside `app.json` so concurrent processes do not clobber each other.
-- If the app attempts to save user edits against an outdated `revision`, the save fails with `state-changed`, and the view reloads the latest state and replays the user's edit on top.
+- An open app checks workspace tab state every second and reloads when external changes arrive.
+- Updates lock `app.json.lock` so concurrent processes do not overwrite each other.
+- If the app saves edits against an outdated revision (`state-changed`), it reloads the latest state and replays the edit on top.
 
 ## Python API
 

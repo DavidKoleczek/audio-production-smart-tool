@@ -25,6 +25,7 @@ from audio_production.shared import sound
 
 THREAD = "fake-thread"
 REMOTE = McpServer(name="elevenlabs", url="https://example.test/mcp", disabled_tools=["get_more_tools"])
+DENIED = McpServer(name="denied", url="https://denied.example.test/mcp")
 LOCAL = McpServer(name="listen", command=["python", "-m", "listen"])
 
 
@@ -306,6 +307,7 @@ async def test_a_run_connects_its_mcp_servers_before_its_first_turn_and_reports_
             skill_directories=[skills],
             path_directories=[tools],
             mcp_servers=[REMOTE, LOCAL],
+            denied_mcp_servers=[DENIED],
         )
     )
     events = await collect(run)
@@ -325,6 +327,8 @@ async def test_a_run_connects_its_mcp_servers_before_its_first_turn_and_reports_
         'mcp_servers.listen.args=["-m", "listen"]',
         "mcp_servers.listen.enabled=true",
         'mcp_servers.listen.default_tools_approval_mode="approve"',
+        'mcp_servers.denied.url="https://denied.example.test/mcp"',
+        "mcp_servers.denied.enabled=false",
     )
     assert config.env is not None
     assert config.env["PATH"].startswith(f"{tools}{os.pathsep}")

@@ -1,11 +1,11 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import {
-  readSfxActivity,
+  readAudioActivity,
   type RunEvent,
   type RunRecord,
-  type SfxCall,
-  type SfxCredits,
+  type AudioCall,
+  type AudioCredits,
   type SfxFlow,
 } from "@/connection/api";
 import { AppError, describe } from "@/connection/errors";
@@ -23,12 +23,12 @@ export type Activity = {
   /** Each run's events so far, in order, by the run's id. */
   events: ReadonlyMap<string, RunEvent[]>;
   /** Every ElevenLabs call the runs made, oldest first. */
-  calls: SfxCall[];
+  calls: AudioCall[];
   /** The names chats were given, each by the id of the chat's first run. */
   chat_names: Record<string, string>;
   /** The flow new sounds are made on. */
   flow: SfxFlow | null;
-  credits: SfxCredits | null;
+  credits: AudioCredits | null;
   error: string | null;
 };
 
@@ -48,7 +48,7 @@ let state = NOTHING;
 // Where the last read ended, so the next brings only the events since.
 let cursor: string | null = null;
 // The calls as the server last gave them, and what `changes` knows that read by.
-let calls: { read: SfxCall[]; asked: number } = { read: [], asked: 0 };
+let calls: { read: AudioCall[]; asked: number } = { read: [], asked: 0 };
 // What the last read had besides events, as text, so a read that changed nothing draws nothing again.
 let seen = "";
 // Counts the workspaces shown, so what was asked for in one never lands in the next.
@@ -64,7 +64,7 @@ function subscribe(listener: () => void): () => void {
 }
 
 /** The calls with the changes to files the server had not made when they were read, so each shows where it is. */
-function applied(calls: SfxCall[], waiting: Change[]): SfxCall[] {
+function applied(calls: AudioCall[], waiting: Change[]): AudioCall[] {
   if (waiting.length === 0) {
     return calls;
   }
@@ -115,7 +115,7 @@ async function refresh(): Promise<void> {
       events: read,
       cursor: next,
       ...rest
-    } = await readSfxActivity(after);
+    } = await readAudioActivity(after);
     if (shownIn !== generation) {
       return;
     }
@@ -164,7 +164,7 @@ async function refresh(): Promise<void> {
 }
 
 /** Read what the agents did since the last read, after any read on its way, as once a run was started or stopped. */
-export function readSfxActivityOn(): Promise<void> {
+export function readAudioActivityOn(): Promise<void> {
   last = last.then(refresh);
   return last;
 }
@@ -177,7 +177,7 @@ export function showChatName(key: string, name: string) {
 }
 
 /** Forget what was read, for a workspace shown next, which reads its own. */
-export function forgetSfxActivity() {
+export function forgetAudioActivity() {
   generation += 1;
   cursor = null;
   calls = { read: [], asked: 0 };
@@ -188,7 +188,7 @@ export function forgetSfxActivity() {
 
 /** Keep reading what the workspace's agents do. Call it in one place, since each call polls. */
 export function usePolledActivity() {
-  useEffect(() => poll(readSfxActivityOn), []);
+  useEffect(() => poll(readAudioActivityOn), []);
 }
 
 /** What the workspace's agents did, as last read. */

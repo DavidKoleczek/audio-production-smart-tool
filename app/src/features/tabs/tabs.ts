@@ -1,5 +1,13 @@
-import type { AppMaking, AppState, AppTab } from "@/connection/api";
+import type {
+  AppDraft,
+  AppMaking,
+  AppState,
+  AppTab,
+  SoundKind,
+} from "@/connection/api";
 import { pauseIfPlaying } from "@/features/player/playback";
+import { SPEECH_MODEL, speechFromPicks } from "@/features/speech/speech";
+import { voicesNow } from "@/features/speech/voices";
 import {
   appStateNow,
   updateAppState,
@@ -82,6 +90,9 @@ function changed(state: AppState, make: (tabs: Tabs) => Tabs): AppState {
       active: next.tabs.length > 0 ? next.active : null,
       // A sound being made for a tab that closed has no place any more.
       making: state.making.filter(({ tab: id }) =>
+        next.tabs.some((tab) => tab.id === id),
+      ),
+      drafts: state.drafts.filter(({ tab: id }) =>
         next.tabs.some((tab) => tab.id === id),
       ),
     },
@@ -235,21 +246,163 @@ export function showAudio(name: string) {
   }
 }
 
+/** One item rendered in a tab: an audio file, a sound being made, or an unsent form. */
+export type TabItem =
+  | { kind: "audio"; name: string }
+  | { kind: "making"; making: AppMaking }
+  | { kind: "draft"; draft: AppDraft };
+
 /**
- * What a tab shows, in order: its files by their names, and each sound being made for it where its files will go.
+ * What a tab shows, in order: its files by their names, each sound being made for it, and each form in it where its
+ * files will go.
  */
 export function tabItems(
   { id, audio }: Tab,
   making: AppMaking[],
-): (string | AppMaking)[] {
-  const own = making.filter(({ tab }) => tab === id);
-  const placed = (after: string | null) =>
-    own.filter((each) => each.after === after);
+  drafts: AppDraft[],
+): TabItem[] {
+  const ownMaking = making.filter(({ tab }) => tab === id);
+  const ownDrafts = drafts.filter(({ tab }) => tab === id);
+  const placed = (after: string | null): TabItem[] => [
+    ...ownMaking
+      .filter((each) => each.after === after)
+      .map((each): TabItem => ({ kind: "making", making: each })),
+    ...ownDrafts
+      .filter((each) => each.after === after)
+      .map((each): TabItem => ({ kind: "draft", draft: each })),
+  ];
   return [
     ...placed(null),
-    ...audio.flatMap((name) => [name, ...placed(name)]),
-    ...own.filter(({ after }) => after !== null && !audio.includes(after)),
+    ...audio.flatMap((name): TabItem[] => [
+      { kind: "audio", name },
+      ...placed(name),
+    ]),
+    ...ownMaking
+      .filter(({ after }) => after !== null && !audio.includes(after))
+      .map((each): TabItem => ({ kind: "making", making: each })),
+    ...ownDrafts
+      .filter(({ after }) => after !== null && !audio.includes(after))
+      .map((each): TabItem => ({ kind: "draft", draft: each })),
   ];
+}
+
+function newDraftId(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** Add a blank Sound effect or Speech form at the end of `tab`, kept in app state across reloads. */
+export function addDraft(tab: Tab, kind: SoundKind): string {
+  const id = newDraftId();
+  const time = new Date().toISOString();
+  updateAppState((current) => {
+    const { tabs, active } = tabsOf(current);
+    const target = tabs.find((each) => each.id === tab.id) ?? tab;
+    const savedTabs = tabs.some((each) => each.id === target.id)
+      ? tabs
+      : [...tabs, target];
+    const voices = voicesNow();
+    const rememberedVoice =
+      voices?.find((each) => each.id === current.speech.voice_id) ??
+      (current.speech.voice_id ? null : (voices?.[0] ?? null));
+    const draft: AppDraft = {
+      tab: target.id,
+      after: target.audio.at(-1) ?? null,
+      takes: kind === "speech" ? current.speech.takes : current.sfx.takes,
+      call: {
+        id,
+        kind,
+        audio_provider:
+          kind === "speech" ? "elevenlabs" : current.sfx.audio_provider,
+        run_id: null,
+        tool_call_id: null,
+        resumed_by: [],
+        time,
+        finished: null,
+        flow_id: null,
+        node_id: null,
+        node_url: null,
+        label: "",
+        prompt: "",
+        model:
+          kind === "speech"
+            ? SPEECH_MODEL
+            : current.sfx.audio_provider === "elevenlabs"
+              ? (current.sfx.sfx_model ?? "eleven_text_to_sound_v3")
+              : null,
+        parameters:
+          kind === "speech"
+            ? { duration_seconds: null, prompt_influence: null, loop: null }
+            : {
+                duration_seconds: current.sfx.duration_seconds,
+                prompt_influence: current.sfx.prompt_influence,
+                loop: current.sfx.loop,
+              },
+        speech:
+          kind === "speech"
+            ? speechFromPicks(current.speech, rememberedVoice)
+            : null,
+        takes: [],
+        status: "draft",
+        error: null,
+      },
+    };
+    return {
+      ...current,
+      tabs: savedTabs,
+      active: active || target.id,
+      drafts: [...current.drafts, draft],
+    };
+  });
+  return id;
+}
+
+/** Update a form kept in a tab. */
+export function updateDraft(
+  draftId: string,
+  change: (draft: AppDraft) => AppDraft,
+) {
+  updateAppState((current) => {
+    if (!current.drafts.some((each) => each.call.id === draftId)) {
+      return current;
+    }
+    return {
+      ...current,
+      drafts: current.drafts.map((each) =>
+        each.call.id === draftId ? change(each) : each,
+      ),
+    };
+  });
+}
+
+/** Discard a form from its tab. */
+export function removeDraft(draftId: string) {
+  updateAppState((current) => {
+    if (!current.drafts.some((each) => each.call.id === draftId)) {
+      return current;
+    }
+    return {
+      ...current,
+      drafts: current.drafts.filter((each) => each.call.id !== draftId),
+    };
+  });
+}
+
+/** Restore a form if generation failed after it was swapped for its generating placeholder. */
+export function restoreDraft(draft: AppDraft) {
+  updateAppState((current) => {
+    if (current.drafts.some((each) => each.call.id === draft.call.id)) {
+      return current;
+    }
+    if (!current.tabs.some((tab) => tab.id === draft.tab)) {
+      return current;
+    }
+    return {
+      ...current,
+      drafts: [...current.drafts, draft],
+    };
+  });
 }
 
 /** Put a file at `index` among a tab's files, as when it is dragged vertically. */

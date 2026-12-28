@@ -15,7 +15,7 @@ import { Setup } from "@/features/chat/Setup";
 import { refreshDevices } from "@/features/recording/devices";
 import { HotkeyFields } from "@/features/recording/HotkeyFields";
 import { MicrophonePicker } from "@/features/recording/MicrophonePicker";
-import { KeyDialog } from "@/features/settings/KeyDialog";
+import { openKeyDialog } from "@/features/settings/elevenlabs-key";
 import { updateSettings, useSettings } from "@/features/settings/settings";
 import { SkillDialog } from "@/features/windows-app/SkillDialog";
 import {
@@ -43,7 +43,6 @@ export function SettingsMenu() {
   const [open, setOpen] = useState(false);
   // Outside the menu, which closes as a dialog opens.
   const [choosingSkill, setChoosingSkill] = useState(false);
-  const [showingKey, setShowingKey] = useState(false);
 
   return (
     <>
@@ -116,7 +115,7 @@ export function SettingsMenu() {
             className="flex h-7 w-full cursor-default items-center rounded-sm px-2 text-left hover:bg-hover"
             onClick={() => {
               setOpen(false);
-              setShowingKey(true);
+              openKeyDialog();
             }}
           >
             ElevenLabs API key
@@ -137,7 +136,6 @@ export function SettingsMenu() {
           onClose={() => setChoosingSkill(false)}
         />
       )}
-      {showingKey && <KeyDialog onClose={() => setShowingKey(false)} />}
     </>
   );
 }

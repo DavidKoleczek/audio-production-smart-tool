@@ -13,9 +13,8 @@ Install:
 - [Rust](https://rustup.rs/), optional for the Windows app.
 - [Codex CLI](https://github.com/openai/codex) [signed in](https://developers.openai.com/codex/auth) with ChatGPT or an API key, for model-backed features through the `codex` agent provider.
 - [`ANTHROPIC_API_KEY` or a cloud provider's credentials](https://code.claude.com/docs/en/agent-sdk/quickstart), for model-backed features through the `claude` agent provider.
-- An [ElevenLabs](https://elevenlabs.io) account, signed in to from each agent provider once, to make audio with ElevenLabs. `uv run audio-production sign-in-audio-provider --agent-provider codex` signs one in.
-
-The tests fake the agent providers and ElevenLabs, so they need none of the last three. The dev dependency group installs both agent providers' SDKs.
+- An [ElevenLabs](https://elevenlabs.io) account, signed in to from each agent provider once, to make sound effects with ElevenLabs. `uv run audio-production sign-in-audio-provider --agent-provider codex` signs one in.
+- An [ElevenLabs API key](https://elevenlabs.io/app/developers/api-keys) in `ELEVENLABS_API_KEY`, for speech and speech to text.
 
 ### Initial Setup
 

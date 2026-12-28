@@ -360,7 +360,9 @@ export function MakingPlayer({
           >
             {/* Where its chevron will be. */}
             <span className="w-4 shrink-0" />
-            <span className="shrink-0">Prompt</span>
+            <span className="shrink-0">
+              {making.kind === "speech" ? "Transcript" : "Prompt"}
+            </span>
             <span className="min-w-0 truncate font-normal text-ink-muted">
               {prompt}
             </span>

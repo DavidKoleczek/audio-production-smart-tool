@@ -13,18 +13,20 @@ Inside each workspace `<workspace>/.audio-production/`:
 
 ### App workspace data (`.agents/app/`)
 
-- `app.json`: Workspace UI state (open tabs, active tab, collapsed folders and chats, `new_audio` marks, `making` placeholders, chat SFX parameter picks, and `revision`).
-- `app.json.lock`: Lock file held while reading, updating, and writing `app.json` across processes.
-- `references.json`: Pinned reference files and folders for the workspace and the last folder opened in file/folder dialogs.
+- `app.json`: Workspace UI state (open tabs, active tab, collapsed lists, new marks, placeholders, draft forms, chat mode and generation settings, and `revision`).
+- `app.json.lock`: Lock file coordinating updates to `app.json` across processes.
+- `references.json`: Pinned reference files and folders for the workspace and the last folder opened in file dialogs.
 
-### Sound effects data (`.agents/sfx/`)
+### Sound data (`.agents/sfx/`)
 
-- `records/<name>.json`: Provenance record for each saved sound effect (`prompt`, `parameters`, `model`, `duration_seconds`, `flow_id`, `node_id`, `session_id`, `generation_id`, `credits`, `saved`). Tracked by git (not gitignored).
-- `runs.json`: Index of every agent run in the workspace (`status`, `session_id`, `chat`, `pid`, timestamps, `usage`, `error`).
-- `runs/<run_id>/`: Per-run directory containing `events.jsonl` (each text of a tool call over 10,000 characters is cut to its start and end), steering/cancel message files, `references/` (copies of external files attached to the run or steering messages), and `process.log` for detached runs.
-- `calls.json`: History of provider calls, pending takes, private Sound task IDs for recovery, file sizes and SHA-256 hashes. Includes ElevenLabs flow node positions, download links and last-read credits.
-- `sound/<generation_id>.dat` holds the private continuation data for a Sound take. The generation ID is local to the tool. Signed Sound URLs are never stored.
-- `chats.json`: Custom chat names keyed by the first run ID of each chat.
+Holds sound effects and speech data.
+
+- `records/<name>.json`: Provenance record for each saved sound (kind, prompt or text, parameters, provider/model, duration, credits, and timestamps). Tracked by git (not gitignored).
+- `runs.json`: Index of every agent run in the workspace (status, session, chat, timestamps, usage, and errors).
+- `runs/<run_id>/`: Per-run directory holding `events.jsonl`, steering and cancel signals, `references/` copies, `transcript.txt` (when given a transcript), and `process.log` for detached runs.
+- `calls.json`: History of provider calls, pending takes, recovery task IDs, file hashes, ElevenLabs flow metadata, and last-read credits.
+- `sound/<generation_id>.dat`: Private continuation data for ChatGPT Sound takes. Signed download URLs are never stored.
+- `chats.json`: Custom chat names keyed by each chat's first run ID.
 - `flows.json`: ElevenLabs flows created for the workspace; the last entry receives new sounds.
 - `sessions/`: Saved agent session state for resuming conversations in the workspace.
 
@@ -42,7 +44,7 @@ Stored in the `audio-production` subfolder of the platform config directory:
 
 Files:
 
-- `app-settings.json`: Global app settings shared across workspaces (theme, pane layouts, sort orders, resized dialog dimensions, selected microphone, and Windows global hotkeys).
+- `app-settings.json`: Global app settings shared across workspaces (theme, layout, sort orders, microphone, Windows global hotkeys, and custom speech delivery tags).
 - `app-workspaces.json`: Up to 20 most recently opened workspaces (newest first), shared across app instances.
 - `windows-app.json`: The [Windows app](07-windows-app.md)'s port, and the first workspace until it is opened.
 
@@ -71,4 +73,4 @@ Files:
 Created inside the system temporary folder; entries older than one day are cleaned up the next time an app instance starts:
 
 - `audio-production-uploads/`: Files dropped or pasted into the app view before being imported or attached to a run.
-- `audio-production-playback/`: Temporary FLAC files transcoded from `.aiff`, `.aif`, and `.wma` for browser playback.
+- `audio-production-playback/`: Temporary FLAC files transcoded from `.aiff`, `.aif`, and `.wma` for browser playback, and cached ElevenLabs voice preview clips.

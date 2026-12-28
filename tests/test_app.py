@@ -15,7 +15,8 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from conftest import MemoryKeyring, SystemHotkeys, tone
-from fake_sfx import FLOW, fake_elevenlabs, hangs, makes_a_door_slam, waits_for_a_message
+from fake_sfx import FLOW, FakeSfxRun, fake_elevenlabs, hangs, makes_a_door_slam, waits_for_a_message
+from fake_speech import ADA, HARBOR, fake_speech
 from mcp import Client, MCPError
 from mcp.types import BlobResourceContents, TextContent, TextResourceContents
 import pytest
@@ -26,8 +27,14 @@ from audio_production.capabilities.app import hotkeys, resources, uploads
 from audio_production.capabilities.app import references as app_references
 from audio_production.capabilities.app import server as server_module
 from audio_production.capabilities.app import settings as app_settings
-from audio_production.capabilities.app.tools import AUDIO_FILE_PREFIX, REFERENCE_PREFIX, VIEW_META, VIEW_URI
-from audio_production.capabilities.produce_sfx.storage.files import FOLDER
+from audio_production.capabilities.app.tools import (
+    AUDIO_FILE_PREFIX,
+    REFERENCE_PREFIX,
+    VIEW_META,
+    VIEW_URI,
+    VOICE_PREVIEW_PREFIX,
+)
+from audio_production.capabilities.produce_audio.storage.files import FOLDER
 from audio_production.cli import app as cli
 from audio_production.schemas import (
     AUDIO_FOLDER,
@@ -39,10 +46,13 @@ from audio_production.schemas import (
     AppRecordings,
     AppSettings,
     AppSfxPicks,
+    AppSpeechPicks,
     AppState,
     AppTab,
     AppTabs,
     AppWorkspaces,
+    AudioActivity,
+    AudioCreated,
     AudioImports,
     AudioListing,
     AudioProductionError,
@@ -63,8 +73,8 @@ from audio_production.schemas import (
     RecordingSource,
     ReferenceSorts,
     SavedTrack,
-    SfxActivity,
-    SfxCreated,
+    SpeechTagGroup,
+    Voices,
 )
 from audio_production.shared.audio.store import DATA_FOLDER
 from audio_production.shared.audio.tracks import RecordingTracks, Track, write_index
@@ -462,23 +472,25 @@ async def test_the_chat_starts_agents_in_the_app_s_workspace_follows_what_they_m
         ]
     )
 
-    async def produce_sfx(**request: Any) -> Run:
+    async def produce_audio(**request: Any) -> Run:
         asked.append(request)
         # The agent is faked, so its run is this process's and not one of its own.
         here: dict[str, Any] = {**request, "detach": False}
-        return await lib.produce_sfx(**here, intelligence=agent)
+        return await lib.produce_audio(**here, intelligence=agent)
 
-    chat = dataclasses.replace(app_server.showing.chat, produce_sfx=produce_sfx, list_audio_providers=lambda: signed_in)
+    chat = dataclasses.replace(
+        app_server.showing.chat, produce_audio=produce_audio, list_audio_providers=lambda: signed_in
+    )
     monkeypatch.setattr(app_server.showing, "chat", chat)
 
     async def start(arguments: dict[str, Any]) -> str:
-        return (await client.call_tool("produce_sfx", arguments)).structured_content["run_id"]
+        return (await client.call_tool("produce_audio", arguments)).structured_content["run_id"]
 
-    async def ended(run_id: str) -> SfxActivity:
+    async def ended(run_id: str) -> AudioActivity:
         async with asyncio.timeout(TIMEOUT_SECONDS):
             while True:
-                read = await client.call_tool("read_sfx_activity", {})
-                activity = SfxActivity.model_validate(read.structured_content)
+                read = await client.call_tool("read_audio_activity", {})
+                activity = AudioActivity.model_validate(read.structured_content)
                 if any(run.id == run_id and run.status != "running" for run in activity.runs):
                     return activity
                 await asyncio.sleep(0.01)
@@ -492,17 +504,17 @@ async def test_the_chat_starts_agents_in_the_app_s_workspace_follows_what_they_m
         note = {"upload": dropped, "name": "note.txt", "offset": 0, "data": base64.b64encode(b"Oak.").decode("ascii")}
         await client.call_tool("upload_file", note)
         attached = {"references": [{"path": chosen["path"]}, {"upload": dropped}, {"path": str(theme)}]}
-        refused = await client.call_tool("produce_sfx", {"prompt": " ", **attached})
+        refused = await client.call_tool("produce_audio", {"prompt": " ", **attached})
         # A file of this machine that the app never offered is not sent to an agent.
         note_path = {"path": str(tmp_path / "private.txt")}
-        private = await client.call_tool("produce_sfx", {"prompt": "A door.", "references": [note_path]})
+        private = await client.call_tool("produce_audio", {"prompt": "A door.", "references": [note_path]})
         both = await client.call_tool(
-            "produce_sfx", {"prompt": "A door.", "references": [{**note_path, "upload": dropped}]}
+            "produce_audio", {"prompt": "A door.", "references": [{**note_path, "upload": dropped}]}
         )
         first = await start({"prompt": "A heavy door slam.", "duration_seconds": 1, "takes": 1, **attached})
         made = await ended(first)
-        used_up = await client.call_tool("produce_sfx", {"prompt": "A door.", **attached})
-        since = await client.call_tool("read_sfx_activity", {"after": made.cursor})
+        used_up = await client.call_tool("produce_audio", {"prompt": "A door.", **attached})
+        since = await client.call_tool("read_audio_activity", {"after": made.cursor})
         tabs = await client.call_tool("read_app_state", {})
         # With no agent, a sound is made as the person sees it, and says why when it cannot be.
         sound = {"name": "doors/slam", "prompt": "Deeper slam", "duration_seconds": None, "tab": "Door slam"}
@@ -513,7 +525,7 @@ async def test_the_chat_starts_agents_in_the_app_s_workspace_follows_what_they_m
         session = made.runs[0].session_id
         agent.behavior = waits_for_a_message
         second = await start({"prompt": "Deeper.", "chat": first})
-        busy = await client.call_tool("produce_sfx", {"prompt": "And a knock.", "chat": first})
+        busy = await client.call_tool("produce_audio", {"prompt": "And a knock.", "chat": first})
         agent.behavior = hangs
         beside = await start(
             {
@@ -527,15 +539,15 @@ async def test_the_chat_starts_agents_in_the_app_s_workspace_follows_what_they_m
         await client.call_tool("upload_file", note)
         lib.move_folder("music", "score", tmp_path)
         steer = {"message": "Longer.", "run_id": second, "references": [{"upload": dropped}]}
-        await client.call_tool("steer_sfx", steer)
+        await client.call_tool("steer_audio", steer)
         heard = await ended(second)
         library = (await client.call_tool("read_reference_library", {})).structured_content
         await client.call_tool("rename_chat", {"name": "Door slams", "run_id": second})
-        await client.call_tool("cancel_sfx", {"run_id": beside})
+        await client.call_tool("cancel_audio", {"run_id": beside})
         stopped = await ended(beside)
-        over = await client.call_tool("cancel_sfx", {"run_id": beside})
-        bad = await client.call_tool("produce_sfx", {"prompt": "A door.", "takes": 0})
-        elsewhere = await client.call_tool("read_sfx_activity", {"workspace": str(tmp_path / "other")})
+        over = await client.call_tool("cancel_audio", {"run_id": beside})
+        bad = await client.call_tool("produce_audio", {"prompt": "A door.", "takes": 0})
+        elsewhere = await client.call_tool("read_audio_activity", {"workspace": str(tmp_path / "other")})
 
     assert sfx_models.structured_content == {"models": list(SFX_MODELS), "default": SFX_MODELS[0]}
     assert IntelligenceModels.model_validate(models.structured_content) == lib.list_intelligence_models()
@@ -578,9 +590,9 @@ async def test_the_chat_starts_agents_in_the_app_s_workspace_follows_what_they_m
     [call] = made.calls
     assert (call.run_id, call.node_id, call.takes[0].files) == (first, "NODE1", ["doors/slam.mp3"])
     assert (made.flow is not None and made.flow.id, made.credits is not None and made.credits.used) == (FLOW, 260)
-    assert SfxActivity.model_validate(since.structured_content).events == []
+    assert AudioActivity.model_validate(since.structured_content).events == []
     assert [tab.name for tab in AppState.model_validate(tabs.structured_content).tabs] == ["Door slam"]
-    created = SfxCreated.model_validate(again.structured_content)
+    created = AudioCreated.model_validate(again.structured_content)
     assert (created.call.run_id, created.call.prompt, created.call.model) == (None, "Deeper slam", SFX_MODELS[0])
     assert created.call.parameters.model_dump() == {"duration_seconds": None, "prompt_influence": 0.3, "loop": True}
     assert poor.structured_content == {"reason": "not-enough-credits"}
@@ -768,11 +780,11 @@ async def test_the_view_adds_renames_and_deletes_audio_and_follows_a_sound_that_
         unsure = AppAudio.model_validate(await call("list_audio"))
         await call("relink_audio", name="thud.mp3")
         sure = AppAudio.model_validate(await call("list_audio"))
-        activity = SfxActivity.model_validate(await call("read_sfx_activity"))
+        activity = AudioActivity.model_validate(await call("read_audio_activity"))
         await call("delete_audio", name="sky/thud.mp3")
         left = await call("delete_folder", name="sky")
         after = AppAudio.model_validate(await call("list_audio"))
-        deleted = SfxActivity.model_validate(await call("read_sfx_activity"))
+        deleted = AudioActivity.model_validate(await call("read_audio_activity"))
         closed = AppState.model_validate(await call("read_app_state"))
 
     # A file dropped in arrives in pieces, whatever their order, and is taken once.
@@ -1002,3 +1014,133 @@ async def test_the_view_has_the_key_typed_on_the_machine_and_never_sees_it(
     assert kept == ["sk_test_typed"]
     assert credential_store.kept == {}
     assert not any("sk_test" in result.model_dump_json() for result in results)
+
+
+async def test_the_view_lists_and_previews_voices_makes_speech_and_sends_speech_and_draft_requests(
+    open_app: Callable[..., lib.AppServer],
+    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent = fake_elevenlabs(monkeypatch, tmp_path_factory.mktemp("elevenlabs"))
+    app_server = open_app(tmp_path)
+    asked: list[dict[str, Any]] = []
+
+    async def produce_audio(**request: Any) -> Run:
+        asked.append(request)
+        here: dict[str, Any] = {**request, "detach": False}
+        return await lib.produce_audio(**here, intelligence=agent)
+
+    chat = dataclasses.replace(app_server.showing.chat, produce_audio=produce_audio)
+    monkeypatch.setattr(app_server.showing, "chat", chat)
+
+    async def draft_speech(fake: FakeSfxRun) -> None:
+        await fake.speaks("speech/greeting", tab="Lines")
+        fake.finishes("Filled in the greeting.")
+
+    with fake_speech(monkeypatch, tmp_path_factory.mktemp("speech")) as api:
+        async with Client(f"{app_server.open().url}/mcp") as client:
+            listed = Voices.model_validate((await client.call_tool("list_voices", {})).structured_content)
+            [preview] = (await client.read_resource(f"{VOICE_PREVIEW_PREFIX}{ADA}?offset=0")).contents
+            assert isinstance(preview, BlobResourceContents)
+            with pytest.raises(MCPError):
+                await client.read_resource(f"{VOICE_PREVIEW_PREFIX}UNKNOWN?offset=0")
+
+            # Direct speech generation from a form or editor, with effects and defaults=True.
+            spoken = await client.call_tool(
+                "create_elevenlabs_speech",
+                {
+                    "name": "speech/welcome",
+                    "text": "[whispers] Welcome aboard.",
+                    "voice": HARBOR,
+                    "stability": 0.35,
+                    "similarity": 0.8,
+                    "language": "en",
+                    "output_format": "wav_48000",
+                    "filter": "old_radio",
+                    "room": "hall",
+                    "echo": 0.6,
+                    "distance": 0.2,
+                    "position": -0.5,
+                    "takes": 1,
+                    "tab": "Lines",
+                },
+            )
+            created = AudioCreated.model_validate(spoken.structured_content)
+
+            # Speech picks, kind, and custom delivery tags persist in workspace state and global settings.
+            state = AppState.model_validate((await client.call_tool("read_app_state", {})).structured_content)
+            state.kind = "speech"
+            state.speech = AppSpeechPicks(
+                voice_id=ADA, voice="Ada - Warm and Clear", stability=0.4, filter="phone", takes=2
+            )
+            saved_state = AppState.model_validate(
+                (await client.call_tool("save_app_state", {"state": state.model_dump(mode="json")})).structured_content
+            )
+            saved_settings = AppSettings.model_validate(
+                (
+                    await client.call_tool(
+                        "save_app_settings",
+                        {
+                            "settings": AppSettings(
+                                speech_tag_groups=[
+                                    SpeechTagGroup(label="Saved", tags=["radio announcer", "soft sigh"])
+                                ],
+                                composer_height=260,
+                            ).model_dump(mode="json")
+                        },
+                    )
+                ).structured_content
+            )
+
+            # Chat speech request with empty prompt, exact transcript, and fill-in-only mode.
+            agent.behavior = draft_speech
+            started = await client.call_tool(
+                "produce_audio",
+                {
+                    "prompt": "",
+                    "kind": "speech",
+                    "transcript": "Good evening, everyone.",
+                    "voice": ADA,
+                    "clone_strength": 0.5,
+                    "draft": True,
+                    "takes": 2,
+                },
+            )
+            run_id = started.structured_content["run_id"]
+            async with asyncio.timeout(TIMEOUT_SECONDS):
+                while True:
+                    read = await client.call_tool("read_audio_activity", {})
+                    activity = AudioActivity.model_validate(read.structured_content)
+                    if any(run.id == run_id and run.status != "running" for run in activity.runs):
+                        break
+                    await asyncio.sleep(0.01)
+            drafted_state = AppState.model_validate((await client.call_tool("read_app_state", {})).structured_content)
+
+        # Without a key, list_voices reports no-api-key cleanly.
+        monkeypatch.delenv("ELEVENLABS_API_KEY")
+        async with Client(f"{app_server.open().url}/mcp") as client:
+            no_key = await client.call_tool("list_voices", {})
+
+    assert [voice.id for voice in listed.voices] == [HARBOR, ADA]
+    assert (preview.mime_type, base64.b64decode(preview.blob)) == ("audio/mpeg", api.audio["mp3"])
+    assert created.call.kind == "speech"
+    assert [record.name for record in created.saved] == ["speech/welcome.wav"]
+    assert created.call.speech is not None
+    assert (created.call.speech.voice_id, created.call.speech.filter, created.call.speech.room) == (
+        HARBOR,
+        "old_radio",
+        "hall",
+    )
+    assert (saved_state.kind, saved_state.speech.voice_id, saved_state.speech.takes) == ("speech", ADA, 2)
+    assert saved_settings.speech_tag_groups == [SpeechTagGroup(label="Saved", tags=["radio announcer", "soft sigh"])]
+    assert saved_settings.composer_height == 260
+    assert asked[0]["kind"] == "speech"
+    assert (asked[0]["transcript"], asked[0]["voice"], asked[0]["draft"]) == ("Good evening, everyone.", ADA, True)
+    assert len(drafted_state.drafts) == 1
+    assert (drafted_state.drafts[0].call.kind, drafted_state.drafts[0].call.prompt, drafted_state.drafts[0].takes) == (
+        "speech",
+        "Good evening, everyone.",
+        2,
+    )
+    assert no_key.structured_content == {"reason": "no-api-key"}

@@ -111,6 +111,8 @@ export function ValueField({
     }
   };
 
+  const bipolar = min < 0 && max > 0;
+  const zero = bipolar ? (-min / (max - min)) * 100 : 0;
   const fill = max > min ? ((value - min) / (max - min)) * 100 : 0;
   return (
     <div
@@ -139,14 +141,30 @@ export function ValueField({
       )}
     >
       {bar && typed === null && (
-        <span
-          aria-hidden
-          className={cn(
-            "pointer-events-none absolute inset-y-0 left-0",
-            disabled ? "bg-hover" : "bg-accent-soft",
+        <>
+          <span
+            aria-hidden
+            className={cn(
+              "pointer-events-none absolute inset-y-0",
+              disabled ? "bg-hover" : "bg-accent-soft",
+            )}
+            style={
+              bipolar
+                ? {
+                    left: `${Math.min(zero, fill)}%`,
+                    width: `${Math.abs(fill - zero)}%`,
+                  }
+                : { left: 0, width: `${fill}%` }
+            }
+          />
+          {bipolar && (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-y-1 w-px bg-line-control"
+              style={{ left: `${zero}%` }}
+            />
           )}
-          style={{ width: `${fill}%` }}
-        />
+        </>
       )}
       <span
         className={cn(

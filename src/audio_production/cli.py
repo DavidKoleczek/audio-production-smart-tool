@@ -24,22 +24,69 @@ from audio_production.schemas import (
     DEFAULT_BINS,
     AgentProvider,
     AppTab,
+    AudioCreated,
     AudioProductionError,
     AudioProvider,
     AudioRelinking,
     ReasoningEffort,
     RecordingSource,
+    RequestKind,
     RunEvent,
     SfxModel,
+    SpeechBackground,
+    SpeechFilter,
+    SpeechFormat,
+    SpeechRoom,
     SpeechToTextProvider,
 )
 
 WORKSPACE_HELP = "The project's top-level directory, whose .audio-production holds the audio; here when omitted."
 JSON_HELP = "Print JSON instead of text."
 NUMBERED_HELP = "Take the next free name, such as slam (2).mp3, when the name is taken."
-RUN_HELP = "The run's ID, which read-sfx-activity prints; the one going when omitted."
+RUN_HELP = "The run's ID, which read-audio-activity prints; the one going when omitted."
 # How often a command that waits on a recording looks for Ctrl+C, which Windows does not deliver to a longer wait.
 WAIT_SECONDS = 0.2
+
+# The settings of speech, which every command that makes speech takes.
+StabilityOption = Annotated[
+    float | None, typer.Option("--stability", min=0, max=1, help="How even the delivery is; lower is more expressive.")
+]
+SimilarityOption = Annotated[
+    float | None, typer.Option("--similarity", min=0, max=1, help="How close it keeps to the voice.")
+]
+CloneStrengthOption = Annotated[
+    float | None,
+    typer.Option(
+        "--clone-strength",
+        min=0,
+        max=1,
+        help="How close it keeps to a professional voice clone's recordings; only for a voice list-voices says takes it.",
+    ),
+]
+LanguageOption = Annotated[
+    str | None, typer.Option("--language", help="The language's code, such as fr; detected from the text when omitted.")
+]
+OutputFormatOption = Annotated[
+    SpeechFormat | None, typer.Option("--output-format", help="The format speech is made in.")
+]
+FilterOption = Annotated[SpeechFilter | None, typer.Option("--filter", help="What the voice is heard through.")]
+RoomOption = Annotated[SpeechRoom | None, typer.Option("--room", help="Where the voice is.")]
+EchoOption = Annotated[float | None, typer.Option("--echo", min=0, max=1, help="How much of the room is heard.")]
+BackgroundOption = Annotated[
+    SpeechBackground | None, typer.Option("--background", help="What is heard behind the voice.")
+]
+DistanceOption = Annotated[
+    float | None, typer.Option("--distance", min=0, max=1, help="How far away the voice is, from 0, close, to 1.")
+]
+PositionOption = Annotated[
+    float | None,
+    typer.Option("--position", min=-1, max=1, help="Where the voice is, from -1, left, to 1, right."),
+]
+
+DraftOption = Annotated[
+    bool,
+    typer.Option("--draft", help="Fill the sound in as a form in the tab, or in the one shown, without making it."),
+]
 
 
 class CapabilityCommand(TyperCommand):
@@ -440,8 +487,11 @@ def close_tab(
 
 
 @app.command()
-def produce_sfx(
-    prompt: Annotated[str, typer.Argument(help="What you want, for the agent.", show_default=False)],
+def produce_audio(
+    prompt: Annotated[
+        str,
+        typer.Argument(help="What you want, for the agent; can be omitted with a transcript.", show_default=False),
+    ] = "",
     workspace: Annotated[
         Path | None,
         typer.Option(
@@ -453,12 +503,24 @@ def produce_sfx(
     references: Annotated[
         list[Path] | None, typer.Option("--reference", help="A file for the agent to work from; repeatable.")
     ] = None,
+    kind: Annotated[
+        RequestKind | None,
+        typer.Option(
+            "--kind", help="What the request is for, unless it says otherwise; the agent decides when omitted."
+        ),
+    ] = None,
+    transcript_file: Annotated[
+        Path | None, typer.Option("--transcript-file", help="A UTF-8 text file with the exact words to speak.")
+    ] = None,
     audio_provider: Annotated[
         AudioProvider | None,
-        typer.Option("--audio-provider", help="The chat's last audio provider, or ElevenLabs for a new chat."),
+        typer.Option(
+            "--audio-provider",
+            help="Where sound effects are made: the chat's last audio provider, or ElevenLabs for a new chat.",
+        ),
     ] = None,
     sfx_model: Annotated[
-        SfxModel | None, typer.Option("--sfx-model", help="The ElevenLabs model each sound is made with.")
+        SfxModel | None, typer.Option("--sfx-model", help="The ElevenLabs model each sound effect is made with.")
     ] = None,
     duration_seconds: Annotated[
         float | None,
@@ -466,19 +528,38 @@ def produce_sfx(
             "--duration-seconds",
             min=0.1,
             max=180,
-            help="Seconds per sound. ElevenLabs takes 0.5 to 30, ChatGPT 0.1 to 180.",
+            help="Seconds per sound effect. ElevenLabs takes 0.5 to 30, ChatGPT 0.1 to 180.",
         ),
     ] = None,
-    loop: Annotated[bool | None, typer.Option("--loop/--no-loop", help="Whether each sound loops seamlessly.")] = None,
+    loop: Annotated[
+        bool | None, typer.Option("--loop/--no-loop", help="Whether each sound effect loops seamlessly.")
+    ] = None,
     prompt_influence: Annotated[
         float | None,
-        typer.Option("--prompt-influence", min=0, max=1, help="How closely each sound follows its prompt."),
+        typer.Option("--prompt-influence", min=0, max=1, help="How closely each sound effect follows its prompt."),
     ] = None,
     takes: Annotated[
         int | None, typer.Option("--takes", min=1, max=4, help="How many takes of each sound to make.")
     ] = None,
+    voice: Annotated[
+        str | None, typer.Option("--voice", help="The voice of the speech, one list-voices prints, by its name or ID.")
+    ] = None,
+    stability: StabilityOption = None,
+    similarity: SimilarityOption = None,
+    clone_strength: CloneStrengthOption = None,
+    language: LanguageOption = None,
+    output_format: OutputFormatOption = None,
+    filter: FilterOption = None,
+    room: RoomOption = None,
+    echo: EchoOption = None,
+    background: BackgroundOption = None,
+    distance: DistanceOption = None,
+    position: PositionOption = None,
+    draft: Annotated[
+        bool, typer.Option("--draft", help="Have the agent fill sounds in as forms in tabs, without making any.")
+    ] = False,
     new_flow: Annotated[
-        bool, typer.Option("--new-flow", help="Make a new flow in ElevenLabs with the next sound.")
+        bool, typer.Option("--new-flow", help="Make a new flow in ElevenLabs with the next sound effect.")
     ] = False,
     chat: Annotated[
         str | None, typer.Option("--chat", help="Go on in the chat this run is in; the last one when omitted.")
@@ -505,13 +586,13 @@ def produce_sfx(
     ] = False,
     json: Annotated[bool, typer.Option("--json", help="Print each event as a line of JSON instead.")] = False,
 ) -> None:
-    """Make sound effects with an agent and the selected audio provider. Model-backed.
+    """Make sound effects and speech with an agent. Model-backed.
 
     Prints what the agent said last and the files it saved, with its progress on stderr. Exits 0 when the run is done.
     """
     code = asyncio.run(
         _follow(
-            lib.produce_sfx(
+            lib.produce_audio(
                 prompt=prompt,
                 workspace=workspace,
                 references=references,
@@ -521,6 +602,21 @@ def produce_sfx(
                 loop=loop,
                 prompt_influence=prompt_influence,
                 takes=takes,
+                kind=kind,
+                transcript=_text(None, transcript_file),
+                voice=voice,
+                stability=stability,
+                similarity=similarity,
+                clone_strength=clone_strength,
+                language=language,
+                output_format=output_format,
+                filter=filter,
+                room=room,
+                echo=echo,
+                background=background,
+                distance=distance,
+                position=position,
+                draft=draft,
                 new_flow=new_flow,
                 chat=chat,
                 resume_session=_resume_session(resume_session),
@@ -556,6 +652,7 @@ def create_chatgpt_sfx(
         bool, typer.Option("--defaults", help="Give a retake the default length and loop when left out.")
     ] = False,
     workspace: Annotated[Path | None, typer.Option("--workspace", help=WORKSPACE_HELP)] = None,
+    draft: DraftOption = False,
     json: Annotated[bool, typer.Option("--json", help=JSON_HELP)] = False,
 ) -> None:
     """Make a WAV sound effect through the ChatGPT Sound plugin, or retake one. Deterministic."""
@@ -569,11 +666,15 @@ def create_chatgpt_sfx(
             tab=tab,
             replace=replace,
             defaults=defaults,
+            draft=draft,
             workspace=workspace,
         )
     )
     if json:
         typer.echo(created.model_dump_json(indent=2))
+        return
+    if created.call.status == "draft":
+        typer.echo(_filled_in(created))
         return
     for record in created.saved:
         typer.echo(f"Saved {record.name}: {record.duration_seconds:.2f} s")
@@ -616,6 +717,7 @@ def create_elevenlabs_sfx(
     agent_provider: Annotated[
         AgentProvider | None, typer.Option("--agent-provider", help="Whose sign-in to ElevenLabs to use.")
     ] = None,
+    draft: DraftOption = False,
     json: Annotated[bool, typer.Option("--json", help=JSON_HELP)] = False,
 ) -> None:
     """Make one sound effect in ElevenLabs from a finished prompt, or retake one, and save it. Deterministic."""
@@ -632,12 +734,16 @@ def create_elevenlabs_sfx(
             replace=replace,
             new_flow=new_flow,
             defaults=defaults,
+            draft=draft,
             workspace=workspace,
             agent_provider=agent_provider,
         )
     )
     if json:
         typer.echo(created.model_dump_json(indent=2))
+        return
+    if created.call.status == "draft":
+        typer.echo(_filled_in(created))
         return
     for record in created.saved:
         typer.echo(f"Saved {record.name}: {record.duration_seconds:.2f} s")
@@ -648,7 +754,94 @@ def create_elevenlabs_sfx(
 
 
 @app.command()
-def steer_sfx(
+def list_voices(
+    json: Annotated[bool, typer.Option("--json", help=JSON_HELP)] = False,
+) -> None:
+    """The user's voices in ElevenLabs, for speech: those they made, and those they saved from its library.
+    Deterministic."""
+    voices = lib.list_voices()
+    if json:
+        typer.echo(voices.model_dump_json(indent=2))
+    else:
+        typer.echo(voices.describe() or "There are none. Make a voice in ElevenLabs, or save one from its library.")
+
+
+@app.command()
+def create_elevenlabs_speech(
+    name: Annotated[
+        str,
+        typer.Option("--name", help="The path in .audio-production to save it at, with or without an extension."),
+    ],
+    text: Annotated[
+        str | None, typer.Option("--text", help="What to say; a retake keeps its own when omitted.")
+    ] = None,
+    text_file: Annotated[
+        Path | None, typer.Option("--text-file", help="A UTF-8 text file with what to say, in place of --text.")
+    ] = None,
+    voice: Annotated[str | None, typer.Option("--voice", help="A voice list-voices prints, by its name or ID.")] = None,
+    stability: StabilityOption = None,
+    similarity: SimilarityOption = None,
+    clone_strength: CloneStrengthOption = None,
+    language: LanguageOption = None,
+    output_format: OutputFormatOption = None,
+    filter: FilterOption = None,
+    room: RoomOption = None,
+    echo: EchoOption = None,
+    background: BackgroundOption = None,
+    distance: DistanceOption = None,
+    position: PositionOption = None,
+    takes: Annotated[int | None, typer.Option("--takes", min=1, max=4, help="How many takes to make.")] = None,
+    tab: Annotated[
+        str | None, typer.Option("--tab", help="The name of a tab in the app to show the takes in, new or open.")
+    ] = None,
+    replace: Annotated[bool, typer.Option("--replace", help="Save over the file --name names.")] = False,
+    defaults: Annotated[
+        bool, typer.Option("--defaults", help="Give a retake the default for each setting left out.")
+    ] = False,
+    workspace: Annotated[Path | None, typer.Option("--workspace", help=WORKSPACE_HELP)] = None,
+    draft: DraftOption = False,
+    json: Annotated[bool, typer.Option("--json", help=JSON_HELP)] = False,
+) -> None:
+    """Have a finished text spoken with ElevenLabs, or retake speech, and save it. Deterministic."""
+    created = asyncio.run(
+        lib.create_elevenlabs_speech(
+            name=name,
+            text=_text(text, text_file),
+            voice=voice,
+            stability=stability,
+            similarity=similarity,
+            clone_strength=clone_strength,
+            language=language,
+            output_format=output_format,
+            filter=filter,
+            room=room,
+            echo=echo,
+            background=background,
+            distance=distance,
+            position=position,
+            takes=takes,
+            tab=tab,
+            replace=replace,
+            defaults=defaults,
+            draft=draft,
+            workspace=workspace,
+        )
+    )
+    if json:
+        typer.echo(created.model_dump_json(indent=2))
+        return
+    if created.call.status == "draft":
+        typer.echo(_filled_in(created))
+        return
+    for record in created.saved:
+        typer.echo(f"Saved {record.name}: {record.duration_seconds:.2f} s")
+    if created.call.error:
+        typer.echo(created.call.error, err=True)
+    typer.echo(f"Used {sum(take.credits or 0 for take in created.call.takes):g} credits.")
+
+
+@app.command()
+def steer_audio(
     message: Annotated[str, typer.Option("--message", help="What the agent should do.")],
     references: Annotated[
         list[Path] | None, typer.Option("--reference", help="A file for the agent to work from; repeatable.")
@@ -657,17 +850,17 @@ def steer_sfx(
     origin: Annotated[str | None, typer.Option("--origin", help="Who asked, such as app.")] = None,
     run: Annotated[str | None, typer.Option("--run", help=RUN_HELP)] = None,
 ) -> None:
-    """Send a message to an agent making sound effects in the workspace while it works. Deterministic."""
-    lib.steer_sfx(message=message, workspace=workspace, origin=origin, run_id=run, references=references)
+    """Send a message to an agent produce-audio started in the workspace while it works. Deterministic."""
+    lib.steer_audio(message=message, workspace=workspace, origin=origin, run_id=run, references=references)
 
 
 @app.command()
-def cancel_sfx(
+def cancel_audio(
     workspace: Annotated[Path | None, typer.Option("--workspace", help=WORKSPACE_HELP)] = None,
     run: Annotated[str | None, typer.Option("--run", help=RUN_HELP)] = None,
 ) -> None:
-    """Stop an agent making sound effects in the workspace. Deterministic."""
-    lib.cancel_sfx(workspace=workspace, run_id=run)
+    """Stop an agent produce-audio started in the workspace. Deterministic."""
+    lib.cancel_audio(workspace=workspace, run_id=run)
 
 
 @app.command()
@@ -677,7 +870,7 @@ def rename_chat(
         str | None,
         typer.Option(
             "--run",
-            help="The ID of any run in the chat, which read-sfx-activity prints; only an agent, for its own chat, can "
+            help="The ID of any run in the chat, which read-audio-activity prints; only an agent, for its own chat, can "
             "omit it.",
         ),
     ] = None,
@@ -688,16 +881,16 @@ def rename_chat(
 
 
 @app.command()
-def read_sfx_activity(
+def read_audio_activity(
     workspace: Annotated[Path | None, typer.Option("--workspace", help=WORKSPACE_HELP)] = None,
     after: Annotated[
         str | None, typer.Option("--after", help="The cursor an earlier call printed, to read only what came since.")
     ] = None,
     json: Annotated[bool, typer.Option("--json", help=JSON_HELP)] = False,
 ) -> None:
-    """What the agents making sound effects did: each request, what its agent did, and how each run ended.
+    """What the agents produce-audio started did: each request, what its agent did, and how each run ended.
     Deterministic."""
-    activity = lib.read_sfx_activity(workspace=workspace, after=after)
+    activity = lib.read_audio_activity(workspace=workspace, after=after)
     if json:
         typer.echo(activity.model_dump_json(indent=2))
         return
@@ -706,7 +899,7 @@ def read_sfx_activity(
             kind = event.data.get("kind", event.kind) if event.kind == "agent" else event.kind
             typer.echo(f"{event.time:%Y-%m-%d %H:%M:%S} {event.run_id} {kind}: {event.text}")
     if activity.cursor is None:
-        typer.echo("No agent has made sound effects in this workspace.")
+        typer.echo("No agent has made audio in this workspace.")
     else:
         going = ", ".join(run.id for run in activity.runs if run.status == "running") or "none"
         typer.echo(f"Runs going: {going}. To read only what comes next, pass --after {activity.cursor}")
@@ -836,7 +1029,7 @@ async def _follow(starting: Coroutine[Any, Any, lib.Run], detach: bool, as_json:
         if result.message:
             typer.echo(result.message)
         directory = lib.list_audio(workspace=run.workspace).directory
-        made = [call for call in lib.read_sfx_activity(workspace=run.workspace).calls if call.run_id == run.run_id]
+        made = [call for call in lib.read_audio_activity(workspace=run.workspace).calls if call.run_id == run.run_id]
         for file in (file for call in made for take in call.takes for file in take.files):
             typer.echo(_shown(directory / file))
     return 0 if result.status == "done" else 1
@@ -858,6 +1051,19 @@ def _resume_session(typed: str) -> bool | str:
     return typed.strip()
 
 
+def _text(typed: str | None, file: Path | None) -> str | None:
+    """What was typed, or what the file holds."""
+    if file is None:
+        return typed
+    if typed is not None:
+        raise AudioProductionError("Pass either a text or a file with it, and not both.", "bad-arguments")
+    try:
+        # A byte order mark some editors write is no part of the text.
+        return file.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError) as error:
+        raise AudioProductionError(f"{file} could not be read as UTF-8 text: {error}.", "no-such-file") from None
+
+
 def _shown(path: Path) -> str:
     """A path relative to the working directory when it is inside it, as a person would type it."""
     try:
@@ -877,6 +1083,11 @@ def _options(pairs: list[str]) -> dict[str, JsonValue]:
             )
         values.setdefault(name, []).append(value)
     return {name: each[0] if len(each) == 1 else each for name, each in values.items()}
+
+
+def _filled_in(created: AudioCreated) -> str:
+    where = f" in the tab {created.tab.name}" if created.tab is not None else ""
+    return f"Filled in {created.call.label}{where}. Nothing was made."
 
 
 def _tab(tab: AppTab, shown: bool = False) -> str:

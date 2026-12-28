@@ -39,6 +39,8 @@ from audio_production.schemas import (
     AppSettings,
     AppState,
     AppWorkspaces,
+    AudioActivity,
+    AudioCreated,
     AudioImports,
     AudioProductionError,
     AudioProvider,
@@ -54,13 +56,14 @@ from audio_production.schemas import (
     ReferenceEntry,
     ReferenceFolderPage,
     ReferenceLibrary,
+    RequestKind,
     SavedTrack,
-    SfxActivity,
-    SfxCreated,
     SfxModel,
     SfxParameters,
     SkillAgents,
     SkillMode,
+    SpeechParameters,
+    Voices,
     WindowsApp,
 )
 
@@ -353,9 +356,15 @@ class SentReference(BaseModel):
         return self
 
 
-class ProduceSfxArguments(SfxParameters):
+class ProduceAudioArguments(SfxParameters, SpeechParameters):
     audio_provider: AudioProvider | None = None
-    prompt: str = Field(description="What the person wants, for the agent")
+    prompt: str = Field(default="", description="What the person wants, for the agent. Can be empty with a transcript")
+    kind: RequestKind | None = Field(
+        default=None, description="What the request is for, unless the prompt says otherwise"
+    )
+    transcript: str | None = Field(default=None, description="The exact words to speak")
+    voice: str | None = Field(default=None, description="The voice of the speech, by its ID or its name")
+    draft: bool = Field(default=False, description="Fill sounds in as forms in tabs without making them")
     references: list[SentReference] = Field(default_factory=list, description="Files for the agent to work from")
     sfx_model: SfxModel | None = Field(default=None, description="The audio provider's model each sound is made with")
     takes: int | None = Field(default=None, ge=1, le=4, description="How many takes of each sound to make")
@@ -376,7 +385,7 @@ class ProduceSfxArguments(SfxParameters):
 class StartedRun(BaseModel):
     """The run a request from the chat started."""
 
-    run_id: str = Field(description="As `read_sfx_activity` then has it")
+    run_id: str = Field(description="As `read_audio_activity` then has it")
 
 
 class CreateChatGPTArguments(BaseModel):
@@ -403,13 +412,23 @@ class CreateSfxArguments(SfxParameters):
     )
 
 
-class SteerSfxArguments(BaseModel):
+class CreateSpeechArguments(SpeechParameters):
+    """A parameter that is None gets ElevenLabs's default, whatever the speech had."""
+
+    name: str = Field(description="The speech to make again, by its name or a file's it was saved as; or a new one's")
+    text: str = Field(description="What to say, with any [tags] for the delivery")
+    voice: str = Field(description="One of the user's voices, by its ID or its name")
+    takes: int | None = Field(default=None, ge=1, le=4, description="How many takes to make")
+    tab: str | None = Field(default=None, description="The name of the tab to show the speech in")
+
+
+class SteerAudioArguments(BaseModel):
     message: str
     run_id: str = Field(description="The run of the agent to tell")
     references: list[SentReference] = Field(default_factory=list, description="Files for the agent to work from")
 
 
-class CancelSfxArguments(BaseModel):
+class CancelAudioArguments(BaseModel):
     run_id: str = Field(description="The run to stop")
 
 
@@ -418,7 +437,7 @@ class RenameChatArguments(BaseModel):
     run_id: str = Field(description="Any run in the chat")
 
 
-class ReadSfxActivityArguments(BaseModel):
+class ReadAudioActivityArguments(BaseModel):
     after: str | None = Field(default=None, description="The `cursor` of an earlier result, for only the events since")
 
 
@@ -643,10 +662,10 @@ def _given(showing: Showing, shown: Shown, references: list[SentReference]) -> G
         ]
 
 
-async def _produce_sfx(showing: Showing, shown: Shown, arguments: ProduceSfxArguments) -> StartedRun:
+async def _produce_audio(showing: Showing, shown: Shown, arguments: ProduceAudioArguments) -> StartedRun:
     with _given(showing, shown, arguments.references) as references:
         # In a process of its own, so the agent goes on when the app closes.
-        run = await showing.chat.produce_sfx(
+        run = await showing.chat.produce_audio(
             **arguments.model_dump(exclude={"references"}),
             workspace=shown.workspace,
             references=references,
@@ -657,22 +676,33 @@ async def _produce_sfx(showing: Showing, shown: Shown, arguments: ProduceSfxArgu
     return StartedRun(run_id=run.run_id)
 
 
-def _create_chatgpt_sfx(showing: Showing, shown: Shown, arguments: CreateChatGPTArguments) -> SfxCreated:
+def _create_chatgpt_sfx(showing: Showing, shown: Shown, arguments: CreateChatGPTArguments) -> AudioCreated:
     return asyncio.run(
         showing.chat.create_chatgpt_sfx(**arguments.model_dump(), defaults=True, workspace=shown.workspace)
     )
 
 
-def _create_elevenlabs_sfx(showing: Showing, shown: Shown, arguments: CreateSfxArguments) -> SfxCreated:
+def _create_elevenlabs_sfx(showing: Showing, shown: Shown, arguments: CreateSfxArguments) -> AudioCreated:
     # In a loop of this thread's own, so the sound is still saved when the page that asked for it closes.
     return asyncio.run(
         showing.chat.create_elevenlabs_sfx(**arguments.model_dump(), defaults=True, workspace=shown.workspace)
     )
 
 
-def _steer_sfx(showing: Showing, shown: Shown, arguments: SteerSfxArguments) -> NoResult:
+def _create_elevenlabs_speech(showing: Showing, shown: Shown, arguments: CreateSpeechArguments) -> AudioCreated:
+    # In a loop of this thread's own, so the speech is still saved when the page that asked for it closes.
+    return asyncio.run(
+        showing.chat.create_elevenlabs_speech(**arguments.model_dump(), defaults=True, workspace=shown.workspace)
+    )
+
+
+def _list_voices(showing: Showing, arguments: NoArguments) -> Voices:
+    return showing.list_voices()
+
+
+def _steer_audio(showing: Showing, shown: Shown, arguments: SteerAudioArguments) -> NoResult:
     with _given(showing, shown, arguments.references) as references:
-        showing.chat.steer_sfx(
+        showing.chat.steer_audio(
             message=arguments.message,
             workspace=shown.workspace,
             origin=ORIGIN,
@@ -682,8 +712,8 @@ def _steer_sfx(showing: Showing, shown: Shown, arguments: SteerSfxArguments) -> 
     return NoResult()
 
 
-def _cancel_sfx(showing: Showing, shown: Shown, arguments: CancelSfxArguments) -> NoResult:
-    showing.chat.cancel_sfx(workspace=shown.workspace, run_id=arguments.run_id)
+def _cancel_audio(showing: Showing, shown: Shown, arguments: CancelAudioArguments) -> NoResult:
+    showing.chat.cancel_audio(workspace=shown.workspace, run_id=arguments.run_id)
     return NoResult()
 
 
@@ -692,8 +722,8 @@ def _rename_chat(showing: Showing, shown: Shown, arguments: RenameChatArguments)
     return NoResult()
 
 
-def _read_sfx_activity(showing: Showing, shown: Shown, arguments: ReadSfxActivityArguments) -> SfxActivity:
-    return showing.chat.read_sfx_activity(shown.workspace, arguments.after)
+def _read_audio_activity(showing: Showing, shown: Shown, arguments: ReadAudioActivityArguments) -> AudioActivity:
+    return showing.chat.read_audio_activity(shown.workspace, arguments.after)
 
 
 def _list_sfx_models(showing: Showing, arguments: NoArguments) -> SfxModels:
@@ -831,7 +861,7 @@ VIEW_TOOLS = (
     _anywhere(
         name="upload_file",
         description="Take a piece of a file dropped or pasted into the view. Once all of it is here, `import_audio` "
-        "brings it in, or `produce_sfx` or `steer_sfx` gives it to an agent.",
+        "brings it in, or `produce_audio` or `steer_audio` gives it to an agent.",
         arguments=UploadFileArguments,
         result=NoResult,
         handler=_upload_file,
@@ -1030,18 +1060,18 @@ VIEW_TOOLS = (
         handler=_pin_reference_folder,
     ),
     _starting(
-        name="produce_sfx",
-        description="Start an agent in the app's workspace on a request for sound effects, in a process of its own, "
+        name="produce_audio",
+        description="Start an agent in the app's workspace on a request for sounds, in a process of its own, "
         "and return its run once it is kept. A chat that has a run going fails with reason `already-running`.",
-        arguments=ProduceSfxArguments,
+        arguments=ProduceAudioArguments,
         result=StartedRun,
-        handler=_produce_sfx,
+        handler=_produce_audio,
     ),
     _in_workspace(
         name="create_chatgpt_sfx",
         description="Make a WAV sound effect with the ChatGPT Sound plugin, with no agent.",
         arguments=CreateChatGPTArguments,
-        result=SfxCreated,
+        result=AudioCreated,
         handler=_create_chatgpt_sfx,
     ),
     _in_workspace(
@@ -1050,24 +1080,41 @@ VIEW_TOOLS = (
         "return what was made once it is saved. The tab named has a place for it in `making` of `read_app_state` until "
         "then, which goes when the sound cannot be made.",
         arguments=CreateSfxArguments,
-        result=SfxCreated,
+        result=AudioCreated,
         handler=_create_elevenlabs_sfx,
     ),
     _in_workspace(
-        name="steer_sfx",
-        description="Send a message to an agent making sound effects in the app's workspace while it works. A run "
-        "that is not going fails with reason `not-running`.",
-        arguments=SteerSfxArguments,
-        result=NoResult,
-        handler=_steer_sfx,
+        name="create_elevenlabs_speech",
+        description="Have one of the user's ElevenLabs voices speak this text with Eleven v4, with no agent, and "
+        "return what was made once it is saved. The tab named has a place for it in `making` of `read_app_state` until "
+        "then, which goes when the speech cannot be made.",
+        arguments=CreateSpeechArguments,
+        result=AudioCreated,
+        handler=_create_elevenlabs_speech,
+    ),
+    _anywhere(
+        name="list_voices",
+        description="The user's voices in ElevenLabs, for speech: those they made, then those they saved from its "
+        "library. Read from ElevenLabs each time.",
+        arguments=NoArguments,
+        result=Voices,
+        handler=_list_voices,
     ),
     _in_workspace(
-        name="cancel_sfx",
-        description="Ask an agent making sound effects in the app's workspace to stop, which it does within a second "
-        "or so. A run that is not going fails with reason `not-running`.",
-        arguments=CancelSfxArguments,
+        name="steer_audio",
+        description="Send a message to an agent making sounds in the app's workspace while it works. A run "
+        "that is not going fails with reason `not-running`.",
+        arguments=SteerAudioArguments,
         result=NoResult,
-        handler=_cancel_sfx,
+        handler=_steer_audio,
+    ),
+    _in_workspace(
+        name="cancel_audio",
+        description="Ask an agent making sounds in the app's workspace to stop, which it does within a second "
+        "or so. A run that is not going fails with reason `not-running`.",
+        arguments=CancelAudioArguments,
+        result=NoResult,
+        handler=_cancel_audio,
     ),
     _in_workspace(
         name="rename_chat",
@@ -1077,13 +1124,13 @@ VIEW_TOOLS = (
         handler=_rename_chat,
     ),
     _in_workspace(
-        name="read_sfx_activity",
-        description="What the agents that make the sound effects of the app's workspace did: every run, the events, "
+        name="read_audio_activity",
+        description="What the agents that make the sounds of the app's workspace did: every run, the events, "
         "or only those after a cursor, every provider call with its takes, the names chats were given, the flow, and "
         "the account's credits.",
-        arguments=ReadSfxActivityArguments,
-        result=SfxActivity,
-        handler=_read_sfx_activity,
+        arguments=ReadAudioActivityArguments,
+        result=AudioActivity,
+        handler=_read_audio_activity,
     ),
     _anywhere(
         name="list_sfx_models",

@@ -19,13 +19,16 @@ export function RunDivider({
   /** What a model is called, by its id. */
   label: (model: string) => string;
 }) {
-  const { model, reasoning_effort: effort } = turn.request;
+  const { model, reasoning_effort: effort, draft } = turn.request;
   const parts = [`Run ${turn.number}`, timeOfDay(turn.started)];
   if (typeof model === "string") {
     parts.push(label(model));
   }
   if (typeof effort === "string") {
     parts.push(effortLabel(effort).toLowerCase());
+  }
+  if (draft === true) {
+    parts.push("draft");
   }
   if (turn.newSession) {
     parts.push("new session");
@@ -118,7 +121,7 @@ export function LiveStrip({
 }) {
   const elapsed = useElapsed(since);
   return (
-    <div className="relative flex shrink-0 items-center gap-2.5 border-t border-line bg-accent-soft py-1.75 pr-2 pl-3">
+    <div className="relative flex min-h-11 shrink-0 items-center gap-2.5 border-t border-line bg-accent-soft py-1.5 pr-2 pl-3">
       <ProgressBar className="-top-px" />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="flex items-center gap-2 text-label">

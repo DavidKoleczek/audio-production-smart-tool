@@ -40,6 +40,17 @@ export type AppAudio = {
   likely: AudioMove[];
 };
 
+/** A sound filled in and not made: a form in a tab of the app, to look over and have made. */
+export type AppDraft = {
+  /** The id of the tab */
+  tab: string;
+  /** The audio file of the tab it goes after; None for the first place. After every other once the tab no longer has it */
+  after: string | null;
+  takes: number;
+  /** What it is to be made with, which was not sent */
+  call: AudioCall;
+};
+
 /** How the hotkeys in the app's settings are doing. */
 export type AppHotkeys = {
   /** Whether the app can take hotkeys on this system, which is on Windows */
@@ -60,6 +71,7 @@ export type AppMaking = {
   tab: string;
   /** The audio file of the tab its own go after; None for the first place. After every other once the tab no longer has it */
   after: string | null;
+  kind: "sfx" | "speech";
   /** The sound's name, which is its first file's path less the extension */
   name: string;
   /** None when only the audio provider has it */
@@ -125,6 +137,10 @@ export type AppSettings = {
   /** What a recording of the microphone is made from; None for the system's default */
   recording_device: RecordingDevice | null;
   hotkeys: Hotkeys;
+  /** Delivery tag groups for speech transcripts, without brackets; None for the defaults */
+  speech_tag_groups: SpeechTagGroup[] | null;
+  /** Height in pixels the person dragged the chat composer to; None for automatic */
+  composer_height: number | null;
 };
 
 /** What the person last picked in the chat for a request for sound effects. None leaves a pick to the agent, or to the tool's default. A model or an agent provider is kept by its name alone, so one kept that the tool no longer offers still reads. */
@@ -145,6 +161,36 @@ export type AppSfxPicks = {
   reasoning_effort: string | null;
 };
 
+/** What the person last picked for speech in the workspace. None leaves a pick to the agent, or to the tool's default. A voice is kept by its ID and name alone, so one kept that is no longer in ElevenLabs still reads. */
+export type AppSpeechPicks = {
+  /** How even the delivery is, from 0, the most expressive, to 1 */
+  stability: number | null;
+  /** How close it keeps to the voice, from 0 to 1 */
+  similarity: number | null;
+  /** How close it keeps to the recordings a professional voice clone was trained on, from 0 to 1 */
+  clone_strength: number | null;
+  /** Its code, one of `SPEECH_LANGUAGES`; detected from the text when None */
+  language: string | null;
+  output_format: "mp3_44100_192" | "wav_48000" | "opus_48000_192" | "mp3_44100_128" | null;
+  /** What the voice is heard through */
+  filter: "none" | "phone" | "low_quality_phone" | "bright_phone" | "old_radio" | "cheap_microphone" | "robot" | null;
+  /** Where the voice is */
+  room: "none" | "small_room" | "big_room" | "hall" | "tunnel" | "street" | "valley" | "forest" | null;
+  /** How much of the room is heard, from 0 to 1 */
+  echo: number | null;
+  /** What is heard behind the voice */
+  background: "none" | "cafe" | "call_center" | "city" | "keyboard" | null;
+  /** How far away the voice is, from 0, close, to 1 */
+  distance: number | null;
+  /** Where the voice is from side to side, from -1, left, to 1, right */
+  position: number | null;
+  voice_id: string | null;
+  /** The voice's name as last seen */
+  voice: string | null;
+  /** How many takes of each speech to make */
+  takes: number;
+};
+
 /** app/app.json in a data directory: what the person last picked in the app for the audio there. */
 export type AppState = {
   /** The folders closed in the file list, by their paths with forward slashes */
@@ -161,8 +207,14 @@ export type AppState = {
   new_audio: string[];
   /** The sounds being made for the tabs, in the order they were asked for */
   making: AppMaking[];
+  /** The sounds filled in and not made, in the order they were filled in */
+  drafts: AppDraft[];
+  /** What the chat is set to: making sound effects, making speech, or just chatting */
+  kind: "sfx" | "speech" | "chat";
   /** What a request from the chat is sent with */
   sfx: AppSfxPicks;
+  /** What speech is made with from the chat or a new form */
+  speech: AppSpeechPicks;
   /** How many times it was kept. A save names the one it read, and is refused when another was kept since */
   revision: number;
 };
@@ -184,6 +236,81 @@ export type AppWorkspaces = {
   current: string | null;
   /** Those opened in the app, newest first */
   recent: RecentWorkspace[];
+};
+
+/** What the agents that make a workspace's sounds did, run by run, and what they made. */
+export type AudioActivity = {
+  /** Every run, oldest first, several of them `running` when several agents work at once; one whose process is gone shows as failed */
+  runs: RunRecord[];
+  /** Each run's together and in order, the runs oldest first; a run's begin with `started`, which has its request, and end with `finished` or `failed`, which has its result */
+  events: RunEvent[];
+  /** Every call to make sounds, oldest first */
+  calls: AudioCall[];
+  /** The name of each chat that was given one, by the id of its first run, which its runs have as `chat` */
+  chat_names: Record<string, string>;
+  /** The flow new sounds are made on; None when the next sound makes one */
+  flow: SfxFlow | null;
+  /** None before the first sound */
+  credits: AudioCredits | null;
+  /** Pass as `after` to get only the events from here on; None when there has been no run */
+  cursor: string | null;
+};
+
+/** One request to an audio provider for a sound of either kind, kept from the time it is made. One filled in and not sent has the status `draft`, and is kept as a form in a tab of the app. */
+export type AudioCall = {
+  id: string;
+  kind: "sfx" | "speech";
+  audio_provider: "elevenlabs" | "chatgpt";
+  /** The agent's run that made it; None when no agent did */
+  run_id: string | null;
+  /** The agent's tool call that made it, as that run's events have it */
+  tool_call_id: string | null;
+  /** The agent's later tool calls that went on with it, as after one stopped waiting for its takes */
+  resumed_by: string[];
+  /** When the sound was requested */
+  time: string;
+  /** When every take finished; None until then */
+  finished: string | null;
+  /** None until the sound has a node, as are the node's fields */
+  flow_id: string | null;
+  node_id: string | null;
+  /** Where the node opens in ElevenLabs */
+  node_url: string | null;
+  /** The sound's name: its node's on the flow, or its file's once that was renamed */
+  label: string | null;
+  /** What the sound was made from; for speech, the text spoken */
+  prompt: string | null;
+  /** The audio provider's own model ID */
+  model: string | null;
+  /** What a sound effect was made with; empty for speech */
+  parameters: SfxParameters;
+  /** What speech was made with; None for a sound effect */
+  speech: Speech | null;
+  takes: AudioTake[];
+  status: "running" | "completed" | "failed" | "unknown" | "draft";
+  error: string | null;
+};
+
+/** The sounds saved from one provider call. */
+export type AudioCreated = {
+  /** The call that made the sound, with every take, or a draft of it */
+  call: AudioCall;
+  /** The record of each take saved, in the order they were made */
+  saved: AudioRecord[];
+  /** The account's credits before the sound was made; None when they were not read, as for speech */
+  credits: AudioCredits | null;
+  /** The app's tab the takes were added to, when one was named */
+  tab: AppTab | null;
+};
+
+/** An account's credits with the audio provider, as they were last read, which is before each sound is made. */
+export type AudioCredits = {
+  used: number;
+  limit: number;
+  /** When `used` next starts over */
+  resets: string | null;
+  /** When they were read; the audio provider's own count runs minutes behind */
+  read: string;
 };
 
 /** What was brought into a workspace, by the paths it has in the directory, with forward slashes. */
@@ -226,6 +353,30 @@ export type AudioProviders = {
   audio_providers: AudioProviderStatus[];
 };
 
+/** What made a sound of either kind in a workspace, kept in a file of its own so a project can commit it. */
+export type AudioRecord = {
+  /** The audio file's path in the directory, with forward slashes */
+  name: string;
+  kind: "sfx" | "speech";
+  audio_provider: "elevenlabs" | "chatgpt";
+  model: string | null;
+  /** What the sound was made from; for speech, the text spoken */
+  prompt: string | null;
+  parameters: SfxParameters;
+  /** What speech was made with; None for a sound effect */
+  speech: Speech | null;
+  /** For speech, what its delivery came from */
+  seed: number | null;
+  /** As decoded from the file */
+  duration_seconds: number;
+  credits: number | null;
+  flow_id: string | null;
+  node_id: string | null;
+  session_id: string | null;
+  generation_id: string | null;
+  saved: string;
+};
+
 /** A file or a folder that was not brought into a workspace, and why. */
 export type AudioRefusal = {
   /** Its name, or for one inside a folder brought in, its path from that folder */
@@ -257,6 +408,23 @@ export type AudioSummary = {
   tracks: string[];
 };
 
+/** One sound a call made. */
+export type AudioTake = {
+  generation_id: string;
+  session_id: string | null;
+  /** `unknown` when the agent's run ended before the take did */
+  status: "running" | "completed" | "failed" | "unknown";
+  /** What it was charged, in the audio provider's credits */
+  credits: number | null;
+  duration_seconds: number | null;
+  /** The audio files saved from it, each by its path in the directory, with forward slashes */
+  files: string[];
+  /** Whether it was saved, and every file of it was deleted since */
+  deleted: boolean;
+  /** For speech, what its delivery came from; the same one again gives a similar delivery */
+  seed: number | null;
+};
+
 /** An audio file's duration, and its waveform as peaks. */
 export type AudioView = {
   name: string;
@@ -267,7 +435,7 @@ export type AudioView = {
   peaks: number[];
 };
 
-export type CancelSfxArguments = {
+export type CancelAudioArguments = {
   /** The run to stop */
   run_id: string;
 };
@@ -330,6 +498,41 @@ export type CreateSfxArguments = {
   tab?: string | null;
   /** Whose sign-in to ElevenLabs to use; None for the first installed */
   agent_provider?: "codex" | "claude" | null;
+};
+
+/** A parameter that is None gets ElevenLabs's default, whatever the speech had. */
+export type CreateSpeechArguments = {
+  /** How even the delivery is, from 0, the most expressive, to 1 */
+  stability?: number | null;
+  /** How close it keeps to the voice, from 0 to 1 */
+  similarity?: number | null;
+  /** How close it keeps to the recordings a professional voice clone was trained on, from 0 to 1 */
+  clone_strength?: number | null;
+  /** Its code, one of `SPEECH_LANGUAGES`; detected from the text when None */
+  language?: string | null;
+  output_format?: "mp3_44100_192" | "wav_48000" | "opus_48000_192" | "mp3_44100_128" | null;
+  /** What the voice is heard through */
+  filter?: "none" | "phone" | "low_quality_phone" | "bright_phone" | "old_radio" | "cheap_microphone" | "robot" | null;
+  /** Where the voice is */
+  room?: "none" | "small_room" | "big_room" | "hall" | "tunnel" | "street" | "valley" | "forest" | null;
+  /** How much of the room is heard, from 0 to 1 */
+  echo?: number | null;
+  /** What is heard behind the voice */
+  background?: "none" | "cafe" | "call_center" | "city" | "keyboard" | null;
+  /** How far away the voice is, from 0, close, to 1 */
+  distance?: number | null;
+  /** Where the voice is from side to side, from -1, left, to 1, right */
+  position?: number | null;
+  /** The speech to make again, by its name or a file's it was saved as; or a new one's */
+  name: string;
+  /** What to say, with any [tags] for the delivery */
+  text: string;
+  /** One of the user's voices, by its ID or its name */
+  voice: string;
+  /** How many takes to make */
+  takes?: number | null;
+  /** The name of the tab to show the speech in */
+  tab?: string | null;
 };
 
 /** How large the person made one of the app's dialogs, in pixels; None for its own size that way. */
@@ -513,15 +716,44 @@ export type PinnedFolder = {
   path: string | null;
 };
 
-export type ProduceSfxArguments = {
+export type ProduceAudioArguments = {
+  /** How even the delivery is, from 0, the most expressive, to 1 */
+  stability?: number | null;
+  /** How close it keeps to the voice, from 0 to 1 */
+  similarity?: number | null;
+  /** How close it keeps to the recordings a professional voice clone was trained on, from 0 to 1 */
+  clone_strength?: number | null;
+  /** Its code, one of `SPEECH_LANGUAGES`; detected from the text when None */
+  language?: string | null;
+  output_format?: "mp3_44100_192" | "wav_48000" | "opus_48000_192" | "mp3_44100_128" | null;
+  /** What the voice is heard through */
+  filter?: "none" | "phone" | "low_quality_phone" | "bright_phone" | "old_radio" | "cheap_microphone" | "robot" | null;
+  /** Where the voice is */
+  room?: "none" | "small_room" | "big_room" | "hall" | "tunnel" | "street" | "valley" | "forest" | null;
+  /** How much of the room is heard, from 0 to 1 */
+  echo?: number | null;
+  /** What is heard behind the voice */
+  background?: "none" | "cafe" | "call_center" | "city" | "keyboard" | null;
+  /** How far away the voice is, from 0, close, to 1 */
+  distance?: number | null;
+  /** Where the voice is from side to side, from -1, left, to 1, right */
+  position?: number | null;
   duration_seconds?: number | null;
   /** How closely the sound follows the prompt, from 0 to 1 */
   prompt_influence?: number | null;
   /** Whether the sound loops seamlessly */
   loop?: boolean | null;
   audio_provider?: "elevenlabs" | "chatgpt" | null;
-  /** What the person wants, for the agent */
-  prompt: string;
+  /** What the person wants, for the agent. Can be empty with a transcript */
+  prompt?: string;
+  /** What the request is for, unless the prompt says otherwise */
+  kind?: "sfx" | "speech" | "chat" | null;
+  /** The exact words to speak */
+  transcript?: string | null;
+  /** The voice of the speech, by its ID or its name */
+  voice?: string | null;
+  /** Fill sounds in as forms in tabs without making them */
+  draft?: boolean;
   /** Files for the agent to work from */
   references?: SentReference[];
   /** The audio provider's model each sound is made with */
@@ -539,14 +771,14 @@ export type ProduceSfxArguments = {
   reasoning_effort?: "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "persistent" | null;
 };
 
+export type ReadAudioActivityArguments = {
+  /** The `cursor` of an earlier result, for only the events since */
+  after?: string | null;
+};
+
 export type ReadHotkeysArguments = {
   /** Let go of the hotkeys for the next 2 seconds, so the person can type the keys of one in the app */
   hold?: boolean;
-};
-
-export type ReadSfxActivityArguments = {
-  /** The `cursor` of an earlier result, for only the events since */
-  after?: string | null;
 };
 
 /** A workspace opened in the app before. */
@@ -704,76 +936,6 @@ export type SentReference = {
   path: string | null;
 };
 
-/** What the agents that make a workspace's sound effects did, run by run, and what they made. */
-export type SfxActivity = {
-  /** Every run, oldest first, several of them `running` when several agents work at once; one whose process is gone shows as failed */
-  runs: RunRecord[];
-  /** Each run's together and in order, the runs oldest first; a run's begin with `started`, which has its request, and end with `finished` or `failed`, which has its result */
-  events: RunEvent[];
-  /** Every call to make sounds, oldest first */
-  calls: SfxCall[];
-  /** The name of each chat that was given one, by the id of its first run, which its runs have as `chat` */
-  chat_names: Record<string, string>;
-  /** The flow new sounds are made on; None when the next sound makes one */
-  flow: SfxFlow | null;
-  /** None before the first sound */
-  credits: SfxCredits | null;
-  /** Pass as `after` to get only the events from here on; None when there has been no run */
-  cursor: string | null;
-};
-
-/** One request to an audio provider, kept from the time it is made. */
-export type SfxCall = {
-  id: string;
-  audio_provider: "elevenlabs" | "chatgpt";
-  /** The agent's run that made it; None when no agent did */
-  run_id: string | null;
-  /** The agent's tool call that made it, as that run's events have it */
-  tool_call_id: string | null;
-  /** The agent's later tool calls that went on with it, as after one stopped waiting for its takes */
-  resumed_by: string[];
-  /** When the sound was requested */
-  time: string;
-  /** When every take finished; None until then */
-  finished: string | null;
-  /** None until the sound has a node, as are the node's fields */
-  flow_id: string | null;
-  node_id: string | null;
-  /** Where the node opens in ElevenLabs */
-  node_url: string | null;
-  /** The sound's name: its node's on the flow, or its file's once that was renamed */
-  label: string | null;
-  prompt: string | null;
-  /** The audio provider's own model ID */
-  model: string | null;
-  parameters: SfxParameters;
-  takes: SfxTake[];
-  status: "running" | "completed" | "failed" | "unknown";
-  error: string | null;
-};
-
-/** The sound effects saved from one provider call. */
-export type SfxCreated = {
-  /** The call that made the sound, with every take */
-  call: SfxCall;
-  /** The record of each take saved, in the order they were made */
-  saved: SfxRecord[];
-  /** The account's credits before the sound was made */
-  credits: SfxCredits | null;
-  /** The app's tab the takes were added to, when one was named */
-  tab: AppTab | null;
-};
-
-/** An account's credits with the audio provider, as they were last read, which is before each sound is made. */
-export type SfxCredits = {
-  used: number;
-  limit: number;
-  /** When `used` next starts over */
-  resets: string | null;
-  /** When they were read; the audio provider's own count runs minutes behind */
-  read: string;
-};
-
 /** An ElevenLabs flow, the canvas a workspace's sound effects are made on, a node for each sound. */
 export type SfxFlow = {
   id: string;
@@ -797,39 +959,6 @@ export type SfxParameters = {
   prompt_influence: number | null;
   /** Whether the sound loops seamlessly */
   loop: boolean | null;
-};
-
-/** What made a sound effect in a workspace, kept in a file of its own so a project can commit it. */
-export type SfxRecord = {
-  /** The audio file's path in the directory, with forward slashes */
-  name: string;
-  audio_provider: "elevenlabs" | "chatgpt";
-  model: string | null;
-  prompt: string | null;
-  parameters: SfxParameters;
-  /** As decoded from the file */
-  duration_seconds: number;
-  credits: number | null;
-  flow_id: string | null;
-  node_id: string | null;
-  session_id: string | null;
-  generation_id: string | null;
-  saved: string;
-};
-
-/** One sound a call made. */
-export type SfxTake = {
-  generation_id: string;
-  session_id: string | null;
-  /** `unknown` when the agent's run ended before the take did */
-  status: "running" | "completed" | "failed" | "unknown";
-  /** What it was charged, in the audio provider's credits */
-  credits: number | null;
-  duration_seconds: number | null;
-  /** The audio files saved from it, each by its path in the directory, with forward slashes */
-  files: string[];
-  /** Whether it was saved, and every file of it was deleted since */
-  deleted: boolean;
 };
 
 export type ShowFileArguments = {
@@ -860,6 +989,34 @@ export type SkillAgents = {
   installed: string[];
 };
 
+/** What speech was made with besides its text. A choice is kept by its name alone, so one kept that the tool no longer offers still reads. */
+export type Speech = {
+  voice_id: string;
+  /** The voice's name then */
+  voice: string;
+  stability: number;
+  similarity: number;
+  /** None when it was left to ElevenLabs */
+  clone_strength: number | null;
+  /** None when it was detected from the text */
+  language: string | null;
+  /** ElevenLabs's own name for it */
+  output_format: string;
+  filter: string | null;
+  room: string | null;
+  /** None without a room */
+  echo: number | null;
+  background: string | null;
+  distance: number;
+  position: number;
+};
+
+/** One named group of delivery tags shown in the speech transcript editor. */
+export type SpeechTagGroup = {
+  label: string;
+  tags: string[];
+};
+
 /** What started this server. */
 export type StartedBy = {
   /** None when it was not the Windows app */
@@ -868,11 +1025,11 @@ export type StartedBy = {
 
 /** The run a request from the chat started. */
 export type StartedRun = {
-  /** As `read_sfx_activity` then has it */
+  /** As `read_audio_activity` then has it */
   run_id: string;
 };
 
-export type SteerSfxArguments = {
+export type SteerAudioArguments = {
   message: string;
   /** The run of the agent to tell */
   run_id: string;
@@ -898,6 +1055,30 @@ export type ViewAudioArguments = {
   bins?: number;
   /** A program in the file's `tracks`, for what it played; None for the file itself */
   track?: string | null;
+};
+
+/** One of the user's voices in ElevenLabs: one they made, or one they saved from its library. */
+export type Voice = {
+  id: string;
+  name: string;
+  description: string | null;
+  /** What ElevenLabs lists it by, such as its gender, age, and accent */
+  labels: Record<string, string>;
+  /** Whether it is the user's own; False for one saved from the library */
+  made: boolean;
+  /** Whether it is a professional voice clone trained for Eleven v4 */
+  takes_clone_strength: boolean;
+  /** How many times what speech usually costs it does */
+  price: number;
+  /** When its owner takes it out of the library; None when they do not */
+  withdrawn: string | null;
+  /** A clip of it, which is free to play */
+  preview_url: string | null;
+};
+
+/** The user's voices in ElevenLabs, those they made first. */
+export type Voices = {
+  voices: Voice[];
 };
 
 /** What the Windows app that started the app's server is like now. */
@@ -950,7 +1131,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     "record_computer": "Ctrl+Alt+F8",
     "record_microphone": "Ctrl+Alt+F9",
     "stop_recording": "Ctrl+Alt+F10"
-  }
+  },
+  "speech_tag_groups": null,
+  "composer_height": null
 };
 
 /** `AppState()` in Python. */
@@ -962,6 +1145,8 @@ export const DEFAULT_APP_STATE: AppState = {
   "active": null,
   "new_audio": [],
   "making": [],
+  "drafts": [],
+  "kind": "sfx",
   "sfx": {
     "duration_seconds": null,
     "prompt_influence": null,
@@ -972,6 +1157,22 @@ export const DEFAULT_APP_STATE: AppState = {
     "agent_provider": null,
     "model": null,
     "reasoning_effort": null
+  },
+  "speech": {
+    "stability": null,
+    "similarity": null,
+    "clone_strength": null,
+    "language": null,
+    "output_format": null,
+    "filter": null,
+    "room": null,
+    "echo": null,
+    "background": null,
+    "distance": null,
+    "position": null,
+    "voice_id": null,
+    "voice": null,
+    "takes": 1
   },
   "revision": 0
 };
@@ -1030,13 +1231,15 @@ export type ViewTools = {
   list_reference_folder: { arguments: ListReferenceFolderArguments; result: ReferenceFolderPage };
   pin_reference: { arguments: PinReferenceArguments; result: NoResult };
   pin_reference_folder: { arguments: NoArguments; result: PinnedFolder };
-  produce_sfx: { arguments: ProduceSfxArguments; result: StartedRun };
-  create_chatgpt_sfx: { arguments: CreateChatGPTArguments; result: SfxCreated };
-  create_elevenlabs_sfx: { arguments: CreateSfxArguments; result: SfxCreated };
-  steer_sfx: { arguments: SteerSfxArguments; result: NoResult };
-  cancel_sfx: { arguments: CancelSfxArguments; result: NoResult };
+  produce_audio: { arguments: ProduceAudioArguments; result: StartedRun };
+  create_chatgpt_sfx: { arguments: CreateChatGPTArguments; result: AudioCreated };
+  create_elevenlabs_sfx: { arguments: CreateSfxArguments; result: AudioCreated };
+  create_elevenlabs_speech: { arguments: CreateSpeechArguments; result: AudioCreated };
+  list_voices: { arguments: NoArguments; result: Voices };
+  steer_audio: { arguments: SteerAudioArguments; result: NoResult };
+  cancel_audio: { arguments: CancelAudioArguments; result: NoResult };
   rename_chat: { arguments: RenameChatArguments; result: NoResult };
-  read_sfx_activity: { arguments: ReadSfxActivityArguments; result: SfxActivity };
+  read_audio_activity: { arguments: ReadAudioActivityArguments; result: AudioActivity };
   list_sfx_models: { arguments: NoArguments; result: SfxModels };
   list_intelligence_models: { arguments: NoArguments; result: IntelligenceModels };
   list_agent_providers: { arguments: NoArguments; result: AgentProviders };

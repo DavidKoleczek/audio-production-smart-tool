@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 
 import { listAudio, type AppAudio, type AudioSummary } from "@/connection/api";
 import { describe } from "@/connection/errors";
-import { readSfxActivityOn } from "@/features/chat/activity";
+import { readAudioActivityOn } from "@/features/chat/activity";
 import { changes } from "@/features/files/changes";
 import type { Change } from "@/features/files/operations";
 import { rekey } from "@/features/files/renames";
@@ -164,7 +164,7 @@ export async function refreshAudio(): Promise<void> {
       if (state.listing !== null && shownIn === generation) {
         await Promise.all([
           waveformsOf(inTab(), WAVEFORMS_MS),
-          readSfxActivityOn(),
+          readAudioActivityOn(),
         ]);
       }
       take(next);

@@ -1,25 +1,36 @@
 import { useSyncExternalStore } from "react";
 
 import {
-  cancelSfx,
+  cancelAudio,
   chooseReferences,
-  produceSfx,
+  produceAudio,
   renameChat,
-  steerSfx,
+  steerAudio,
   type AppSfxPicks,
-  type ProduceSfxArguments,
+  type AppSpeechPicks,
+  type ProduceAudioArguments,
   type ReferenceEntry,
+  type RequestKind,
   type SentReference,
   type SfxModels,
+  type SpeechBackground,
+  type SpeechFilter,
+  type SpeechRoom,
+  type Voice,
 } from "@/connection/api";
 import { describe } from "@/connection/errors";
-import { readSfxActivityOn, showChatName } from "@/features/chat/activity";
+import { readAudioActivityOn, showChatName } from "@/features/chat/activity";
 import type { Agent, SessionAgent } from "@/features/chat/agents";
 import { useThreads, type Thread } from "@/features/chat/thread";
 import { readDrop } from "@/features/files/drops";
 import { listedDirectory, pathIn } from "@/features/files/listing";
 import { onRenamed } from "@/features/files/renames";
 import { newUploadId, sendFile } from "@/features/files/uploads";
+import {
+  normalizeEffect,
+  SPEECH_DEFAULTS,
+  type SpeechSettingsValue,
+} from "@/features/speech/speech";
 import { updateAppState } from "@/features/workspaces/app-state";
 import { movedPath, within } from "@/lib/paths";
 
@@ -42,7 +53,7 @@ export type Reference = {
   error: string | null;
 };
 
-/** What the sounds of a request are made with, of what the app keeps for the workspace. */
+/** What the sound effects of a request are made with, of what the app keeps for the workspace. */
 export type SoundSettings = Pick<
   AppSfxPicks,
   | "audio_provider"
@@ -53,11 +64,22 @@ export type SoundSettings = Pick<
   | "takes"
 >;
 
+/** A call inserted from a player or call dialog into the chat composer. */
+export type InsertedSound =
+  | { kind: "sfx"; message: string; settings: SoundSettings }
+  | {
+      kind: "speech";
+      message: string;
+      transcript: string;
+      settings: SpeechSettingsValue;
+    };
+
 /** A request that was sent and whose run is not listed yet, which starting its agent's process takes a moment. */
 export type Pending = {
   /** The key of the conversation it goes on in; null for a new one. */
   thread: string | null;
   text: string;
+  hasTranscript?: boolean;
   references: Reference[];
   /** ISO 8601. */
   sent: string;
@@ -73,18 +95,26 @@ type Chat = {
   writing: boolean;
   /** What is written and not yet sent, by the conversation's key. */
   drafts: Record<string, string>;
+  /** Exact speech transcript written and not yet sent, by the conversation's key. */
+  transcripts: Record<string, string>;
+  /** Whether the inline transcript dropdown in the chat composer is expanded, by conversation key. */
+  transcriptOpen: Record<string, boolean>;
   /** The files attached to it, by the same key. */
   references: Record<string, Reference[]>;
   /**
-   * What the sounds of a conversation's next message are made with, by the same key, when a sound was inserted into it.
-   * It stands in for the workspace's until the message is sent or cleared.
+   * What the sound effects of a conversation's next message are made with, by the same key, when a sound was inserted
+   * into it. Stands in for the workspace's until the message is sent or cleared.
    */
   inserted: Record<string, SoundSettings>;
+  /** Same as `inserted`, for speech settings inserted from a speech call. */
+  insertedSpeech: Record<string, SpeechSettingsValue>;
   pending: Pending | null;
   /** The model picked for the next message of a conversation, by its key, until the message is sent. */
   agents: Record<string, SessionAgent>;
   /** Whether the next request makes a new flow for the workspace. */
   newFlow: boolean;
+  /** Whether the agent only drafts forms in tabs without generating audio. Sticky until toggled off. */
+  draftMode: boolean;
   /** The runs asked to stop that have not yet. */
   stopping: ReadonlySet<string>;
   /** Whether a message to a working agent is on its way. */
@@ -97,11 +127,15 @@ const EMPTY: Chat = {
   reveal: null,
   writing: false,
   drafts: {},
+  transcripts: {},
+  transcriptOpen: {},
   references: {},
   inserted: {},
+  insertedSpeech: {},
   pending: null,
   agents: {},
   newFlow: false,
+  draftMode: false,
   stopping: new Set(),
   telling: false,
   error: null,
@@ -188,10 +222,29 @@ export function pickAgent(key: string, agent: SessionAgent) {
 
 export function setDraft(key: string, text: string) {
   const inserted = { ...state.inserted };
+  const insertedSpeech = { ...state.insertedSpeech };
   if (text.trim() === "") {
     delete inserted[key];
+    if ((state.transcripts[key] ?? "").trim() === "") {
+      delete insertedSpeech[key];
+    }
   }
-  set({ drafts: { ...state.drafts, [key]: text }, inserted });
+  set({ drafts: { ...state.drafts, [key]: text }, inserted, insertedSpeech });
+}
+
+export function setTranscript(key: string, text: string) {
+  const insertedSpeech = { ...state.insertedSpeech };
+  if (text.trim() === "" && (state.drafts[key] ?? "").trim() === "") {
+    delete insertedSpeech[key];
+  }
+  set({
+    transcripts: { ...state.transcripts, [key]: text },
+    insertedSpeech,
+  });
+}
+
+export function setTranscriptOpen(key: string, open: boolean) {
+  set({ transcriptOpen: { ...state.transcriptOpen, [key]: open } });
 }
 
 /** Add `text` to what is written under `key`, on lines of its own. */
@@ -201,24 +254,32 @@ export function insertIntoDraft(key: string, text: string) {
 }
 
 /**
- * Bring the message of a conversation into view with `text` added to it, for the person to go on from. Its sounds are
- * made with `settings`, and those of later messages with what the workspace has.
+ * Bring the message of a conversation into view with an inserted sound or speech call ready to edit and send.
  */
-export function writeMessage(
-  thread: Thread | null,
-  text: string,
-  settings: SoundSettings,
-) {
+export function writeMessage(thread: Thread | null, inserted: InsertedSound) {
   if (thread) {
     selectThread(thread.key);
   }
   const key = thread?.key ?? NEW_CHAT;
-  insertIntoDraft(key, text);
-  set({
-    inserted: { ...state.inserted, [key]: settings },
-    newFlow: false,
-    writing: true,
-  });
+  setKind(inserted.kind);
+  insertIntoDraft(key, inserted.message);
+  if (inserted.kind === "speech") {
+    set({
+      transcripts: { ...state.transcripts, [key]: inserted.transcript },
+      transcriptOpen: {
+        ...state.transcriptOpen,
+        [key]: inserted.transcript.trim() !== "",
+      },
+      insertedSpeech: { ...state.insertedSpeech, [key]: inserted.settings },
+      writing: true,
+    });
+  } else {
+    set({
+      inserted: { ...state.inserted, [key]: inserted.settings },
+      newFlow: false,
+      writing: true,
+    });
+  }
 }
 
 /** The cursor is in the message box. */
@@ -380,11 +441,22 @@ export function setNewFlow(newFlow: boolean) {
   set({ newFlow });
 }
 
+export function setDraftMode(draftMode: boolean) {
+  set({ draftMode });
+}
+
 export function dismissChatError() {
   set({ error: null });
 }
 
-/** Change what a request is sent with, which the app keeps for the workspace. */
+/** Switch what the workspace's chat is for: sound effects, speech, or just chatting. */
+export function setKind(kind: RequestKind) {
+  updateAppState((current) =>
+    current.kind === kind ? current : { ...current, kind },
+  );
+}
+
+/** Change what a sound effect request is sent with, which the app keeps for the workspace. */
 export function updatePicks(change: Partial<AppSfxPicks>) {
   updateAppState((current) => ({
     ...current,
@@ -392,7 +464,15 @@ export function updatePicks(change: Partial<AppSfxPicks>) {
   }));
 }
 
-/** Change what the sounds of the next message of a conversation are made with. */
+/** Change what speech is made with, which the app keeps for the workspace. */
+export function updateSpeechPicks(change: Partial<AppSpeechPicks>) {
+  updateAppState((current) => ({
+    ...current,
+    speech: { ...current.speech, ...change },
+  }));
+}
+
+/** Change what the sound effects of the next message of a conversation are made with. */
 export function updateSoundSettings(
   key: string,
   change: Partial<SoundSettings>,
@@ -405,6 +485,24 @@ export function updateSoundSettings(
   }
 }
 
+/** Change what speech of the next message of a conversation is made with. */
+export function updateSpeechSettings(
+  key: string,
+  change: Partial<SpeechSettingsValue>,
+) {
+  const inserted = state.insertedSpeech[key];
+  if (inserted) {
+    set({
+      insertedSpeech: {
+        ...state.insertedSpeech,
+        [key]: { ...inserted, ...change },
+      },
+    });
+  } else {
+    updateSpeechPicks(change);
+  }
+}
+
 /** The files as the tools take them. */
 function sentOf(references: Reference[]): SentReference[] {
   return references.map(({ id, uploaded }) =>
@@ -412,69 +510,181 @@ function sentOf(references: Reference[]): SentReference[] {
   );
 }
 
-/** The request as the tool takes it: the message, what was picked, and the agent it goes to. */
-function requestOf(
-  text: string,
-  references: Reference[],
-  thread: Thread | null,
-  agent: Agent,
-  picks: AppSfxPicks,
-  sfx: SfxModels | null,
-  newFlow: boolean,
-): ProduceSfxArguments {
-  return {
+/** The request as the tool takes it: message, optional transcript, both kinds' picks, and the agent it goes to. */
+function requestOf({
+  text,
+  transcript,
+  kind,
+  references,
+  thread,
+  agent,
+  sfxPicks,
+  speechPicks,
+  sfx,
+  voices,
+  hasApiKey,
+  newFlow,
+  draftMode,
+}: {
+  text: string;
+  transcript: string;
+  kind: RequestKind;
+  references: Reference[];
+  thread: Thread | null;
+  agent: Agent;
+  sfxPicks: AppSfxPicks;
+  speechPicks: SpeechSettingsValue;
+  sfx: SfxModels | null;
+  voices: Voice[] | null;
+  hasApiKey: boolean;
+  newFlow: boolean;
+  draftMode: boolean;
+}): ProduceAudioArguments {
+  const request = {
     prompt: text,
-    audio_provider: picks.audio_provider,
+    kind,
     references: sentOf(references),
-    // One picked that is no longer offered is left to the tool.
-    sfx_model:
-      picks.audio_provider === "chatgpt"
-        ? null
-        : (sfx?.models.find((model) => model === picks.sfx_model) ?? null),
-    duration_seconds: picks.duration_seconds,
-    prompt_influence:
-      picks.audio_provider === "chatgpt" ? null : picks.prompt_influence,
-    loop: picks.loop,
-    takes: picks.takes,
-    new_flow: picks.audio_provider === "elevenlabs" && newFlow,
+    audio_provider: sfxPicks.audio_provider,
     chat: thread?.key ?? null,
     agent_provider: agent.entry.agent_provider,
     model: agent.entry.id,
     reasoning_effort: agent.effort,
   };
+  // The other picks do not show while just chatting, so they are not sent.
+  if (kind === "chat") {
+    return request;
+  }
+  const pickedVoice =
+    speechPicks.voice_id && voices
+      ? (voices.find((each) => each.id === speechPicks.voice_id) ?? null)
+      : null;
+  // In SFX mode, only send a remembered voice when it is confirmed usable so missing keys or removed voices never
+  // block a sound effect request before the agent starts.
+  const voice =
+    kind === "speech"
+      ? speechPicks.voice_id || null
+      : hasApiKey && pickedVoice
+        ? pickedVoice.id
+        : null;
+  const cloneStrength =
+    pickedVoice && !pickedVoice.takes_clone_strength
+      ? null
+      : speechPicks.clone_strength;
+  const room = normalizeEffect(speechPicks.room) as SpeechRoom | null;
+  const distance =
+    speechPicks.distance !== null && speechPicks.distance !== 0
+      ? speechPicks.distance
+      : null;
+  const position =
+    speechPicks.position !== null && speechPicks.position !== 0
+      ? speechPicks.position
+      : null;
+
+  return {
+    ...request,
+    transcript: kind === "speech" && transcript !== "" ? transcript : null,
+    draft: draftMode,
+    // One picked that is no longer offered is left to the tool.
+    sfx_model:
+      sfxPicks.audio_provider === "chatgpt"
+        ? null
+        : (sfx?.models.find((model) => model === sfxPicks.sfx_model) ?? null),
+    duration_seconds: sfxPicks.duration_seconds,
+    prompt_influence:
+      sfxPicks.audio_provider === "chatgpt" ? null : sfxPicks.prompt_influence,
+    loop: sfxPicks.loop,
+    takes: kind === "speech" ? speechPicks.takes : sfxPicks.takes,
+    voice,
+    stability:
+      speechPicks.stability !== null &&
+      speechPicks.stability !== SPEECH_DEFAULTS.stability
+        ? speechPicks.stability
+        : null,
+    similarity:
+      speechPicks.similarity !== null &&
+      speechPicks.similarity !== SPEECH_DEFAULTS.similarity
+        ? speechPicks.similarity
+        : null,
+    clone_strength: cloneStrength,
+    language: speechPicks.language,
+    output_format:
+      speechPicks.output_format &&
+      speechPicks.output_format !== SPEECH_DEFAULTS.output_format
+        ? speechPicks.output_format
+        : null,
+    filter: normalizeEffect(speechPicks.filter) as SpeechFilter | null,
+    room,
+    echo: room ? speechPicks.echo : null,
+    background: normalizeEffect(
+      speechPicks.background,
+    ) as SpeechBackground | null,
+    distance,
+    position,
+    new_flow: sfxPicks.audio_provider === "elevenlabs" && newFlow,
+  };
 }
 
-/** Put a message that could not be sent back in the box, with its files and the settings inserted with it. */
+/** Put a message that could not be sent back in the box, with its transcript, files, and inserted settings. */
 function putBack(
   key: string,
   text: string,
+  transcript: string,
   references: Reference[],
   settings: SoundSettings | undefined,
+  speechSettings: SpeechSettingsValue | undefined,
 ) {
   setDraft(key, text);
+  if (transcript) {
+    setTranscript(key, transcript);
+    setTranscriptOpen(key, true);
+  }
   setReferences(key, [...references, ...referencesOf(key)]);
   if (settings) {
     set({ inserted: { ...state.inserted, [key]: settings } });
   }
+  if (speechSettings) {
+    set({
+      insertedSpeech: { ...state.insertedSpeech, [key]: speechSettings },
+    });
+  }
 }
 
 /**
- * Send what is written under `key`, with the files attached: to the agent at work in `thread` as a message, or else as
- * a request that starts an agent, in the thread or in a new one. The message shows at once, and is back in the box if
- * it cannot be sent.
+ * Send what is written under `key`, with any transcript and attached files: to the agent at work in `thread` as a
+ * steering message, or else as a request that starts an agent.
  */
-export async function sendMessage(
-  key: string,
-  thread: Thread | null,
-  agent: Agent,
-  picks: AppSfxPicks,
-  sfx: SfxModels | null,
-): Promise<void> {
+export async function sendMessage({
+  key,
+  thread,
+  agent,
+  kind,
+  sfxPicks,
+  speechPicks,
+  sfx,
+  voices,
+  hasApiKey,
+}: {
+  key: string;
+  thread: Thread | null;
+  agent: Agent;
+  kind: RequestKind;
+  sfxPicks: AppSfxPicks;
+  speechPicks: SpeechSettingsValue;
+  sfx: SfxModels | null;
+  voices: Voice[] | null;
+  hasApiKey: boolean;
+}): Promise<void> {
   const text = (state.drafts[key] ?? "").trim();
+  const transcript =
+    kind === "speech" ? (state.transcripts[key] ?? "").trim() : "";
   const references = referencesOf(key);
   const settings = state.inserted[key];
+  const speechSettings = state.insertedSpeech[key];
   const waiting = references.some((each) => each.arriving || each.error);
-  if (!text || waiting || state.pending !== null || state.telling) {
+  const hasContent = thread?.live
+    ? text !== ""
+    : text !== "" || transcript !== "";
+  if (!hasContent || waiting || state.pending !== null || state.telling) {
     return;
   }
   const sentIn = generation;
@@ -483,11 +693,11 @@ export async function sendMessage(
     setDraft(key, "");
     setReferences(key, []);
     try {
-      await steerSfx(thread.live.id, text, sentOf(references));
-      void readSfxActivityOn();
+      await steerAudio(thread.live.id, text, sentOf(references));
+      void readAudioActivityOn();
     } catch (cause) {
       if (sentIn === generation) {
-        putBack(key, text, references, settings);
+        putBack(key, text, "", references, settings, undefined);
         set({ error: describe(cause) });
       }
     } finally {
@@ -499,7 +709,8 @@ export async function sendMessage(
   }
   const pending: Pending = {
     thread: thread?.key ?? null,
-    text,
+    text: text || "Speak the transcript.",
+    hasTranscript: transcript !== "",
     references,
     sent: new Date().toISOString(),
     runId: null,
@@ -508,30 +719,51 @@ export async function sendMessage(
   const writing = thread === null;
   set({ pending, writing, error: null });
   setDraft(key, "");
+  if (kind === "speech") {
+    setTranscript(key, "");
+    setTranscriptOpen(key, false);
+  }
   setReferences(key, []);
   try {
-    const runId = await produceSfx(
-      requestOf(text, references, thread, agent, picks, sfx, state.newFlow),
+    const runId = await produceAudio(
+      requestOf({
+        text,
+        transcript,
+        kind,
+        references,
+        thread,
+        agent,
+        sfxPicks,
+        speechPicks,
+        sfx,
+        voices,
+        hasApiKey,
+        newFlow: state.newFlow,
+        draftMode: state.draftMode,
+      }),
     );
     if (sentIn !== generation) {
       return;
     }
     set({
       pending: { ...pending, runId },
-      selected: { kind: "run", id: runId },
-      newFlow: false,
+      newFlow: kind === "chat" && state.newFlow,
     });
-    // The run was kept before the server answered, so this read lists it, and the message gives way to it.
-    await readSfxActivityOn();
+    // Read the run before pointing `selected` at it so the thread never drops to null in between.
+    await readAudioActivityOn();
     if (sentIn === generation) {
       // The thread's last session is now the one of the agent picked.
       const agents = { ...state.agents };
       delete agents[key];
-      set({ pending: null, agents });
+      set({
+        pending: null,
+        selected: { kind: "run", id: thread?.key ?? runId },
+        agents,
+      });
     }
   } catch (cause) {
     if (sentIn === generation) {
-      putBack(key, text, references, settings);
+      putBack(key, text, transcript, references, settings, speechSettings);
       set({ pending: null, writing, error: describe(cause) });
     }
   }
@@ -542,8 +774,8 @@ export async function stopRun(runId: string): Promise<void> {
   const askedIn = generation;
   set({ stopping: new Set([...state.stopping, runId]), error: null });
   try {
-    await cancelSfx(runId);
-    void readSfxActivityOn();
+    await cancelAudio(runId);
+    void readAudioActivityOn();
   } catch (cause) {
     if (askedIn === generation) {
       const stopping = new Set(state.stopping);
@@ -571,5 +803,5 @@ export async function renameThread(
       set({ error: `The chat was not renamed. ${describe(cause)}` });
     }
   }
-  void readSfxActivityOn();
+  void readAudioActivityOn();
 }

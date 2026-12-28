@@ -38,6 +38,7 @@ from audio_production.schemas import AudioProductionError
 SESSION = "fake-session"
 MODEL = "claude-sonnet-5-5"
 REMOTE = McpServer(name="elevenlabs", url="https://example.test/mcp", disabled_tools=["get_more_tools"])
+DENIED = McpServer(name="denied", url="https://denied.example.test/mcp")
 LOCAL = McpServer(name="listen", command=["python", "-m", "listen"])
 
 
@@ -235,6 +236,7 @@ async def test_a_run_gets_its_workspace_skills_and_mcp_servers_connected(
         skill_directories=[skills],
         path_directories=[bin_directory],
         mcp_servers=[REMOTE, LOCAL],
+        denied_mcp_servers=[DENIED],
     )
 
     first = await (await ClaudeIntelligence().start(sent)).result()
@@ -256,7 +258,7 @@ async def test_a_run_gets_its_workspace_skills_and_mcp_servers_connected(
         "elevenlabs": {"type": "http", "url": "https://example.test/mcp"},
         "listen": {"type": "stdio", "command": "python", "args": ["-m", "listen"]},
     }
-    assert options.disallowed_tools == ["mcp__elevenlabs__get_more_tools"]
+    assert options.disallowed_tools == ["mcp__elevenlabs__get_more_tools", "mcp__denied"]
     assert options.strict_mcp_config is False
     assert options.env == {**setup.COMMAND_TIMEOUT, **setup.TELEMETRY_OFF, "PATH": options.env["PATH"]}
     assert options.env["PATH"].startswith(f"{bin_directory}{os.pathsep}")

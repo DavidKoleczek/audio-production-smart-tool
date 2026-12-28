@@ -7,6 +7,7 @@ const PATHS = {
   attach: [
     "M16.5 7v9a4.5 4.5 0 0 1-9 0V6.5a3 3 0 0 1 6 0V16a1.5 1.5 0 0 1-3 0V8",
   ],
+  brackets: ["M8.5 5H5.5v14h3", "M15.5 5h3v14h-3"],
   chat: ["M3 4.5h18v12.5h-9.5L7 21v-4H3z"],
   check: ["M4 12.5l5 5L20 6.5"],
   chevron: ["M6 9l6 6 6-6"],

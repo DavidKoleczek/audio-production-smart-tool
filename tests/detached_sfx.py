@@ -1,4 +1,4 @@
-"""The process a detached `produce_sfx` run runs in, with its agent faked to do what the command line names."""
+"""The process a detached `produce_audio` run runs in, with its agent faked to do what the command line names."""
 
 from pathlib import Path
 import sys
@@ -6,13 +6,13 @@ import sys
 from fake_sfx import fake_elevenlabs, fake_provider, hangs, says_where_it_runs, waits_for_a_message
 import pytest
 
-from audio_production.capabilities.produce_sfx import produce
+from audio_production.capabilities.produce_audio import produce
 
 BEHAVIORS = {"says": says_where_it_runs, "waits": waits_for_a_message, "hangs": hangs}
 
 
 def command(folder: Path, behavior: str) -> list[str]:
-    """What runs a detached `produce_sfx` with its agent faked, in place of `produce.BACKGROUND_COMMAND`."""
+    """What runs a detached `produce_audio` with its agent faked, in place of `produce.BACKGROUND_COMMAND`."""
     return [sys.executable, str(Path(__file__)), str(folder), behavior]
 
 

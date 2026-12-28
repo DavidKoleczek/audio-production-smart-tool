@@ -32,9 +32,9 @@ export function Switch({
         checked={checked}
         disabled={disabled}
         onCheckedChange={(next) => onChange(next)}
-        className="flex h-4 w-7 shrink-0 rounded-sm border border-line-control bg-field p-0.5 transition-colors data-checked:border-accent data-checked:bg-accent"
+        className="flex h-4 w-7 shrink-0 rounded-sm border border-line-control bg-field p-0.5 transition-colors data-checked:border-accent data-checked:bg-accent data-disabled:border-line data-disabled:bg-field data-disabled:data-checked:border-line data-disabled:data-checked:bg-line"
       >
-        <SwitchPrimitive.Thumb className="size-2.5 rounded-[2px] bg-ink-muted transition-[translate,background-color] data-checked:translate-x-3 data-checked:bg-on-accent" />
+        <SwitchPrimitive.Thumb className="size-2.5 rounded-[2px] bg-ink-muted transition-[translate,background-color] data-checked:translate-x-3 data-checked:bg-on-accent data-disabled:bg-ink-faint data-disabled:data-checked:bg-ink-faint" />
       </SwitchPrimitive.Root>
       {children}
     </label>

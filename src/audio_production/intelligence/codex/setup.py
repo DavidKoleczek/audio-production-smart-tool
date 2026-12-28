@@ -30,6 +30,9 @@ def codex_config(request: AgentRequest) -> CodexConfig:
     """The configuration one run's Codex runtime starts with. Its commands inherit the runtime's environment."""
     overrides = TELEMETRY_OFF + (NO_BUNDLED_SKILLS if request.skill_directories else ())
     overrides += server_overrides(request.mcp_servers)
+    for server in request.denied_mcp_servers:
+        # With its address, since Codex refuses a server that has none, on or off.
+        overrides += (*_transport(server), f"mcp_servers.{server.name}.enabled=false")
     return CodexConfig(config_overrides=overrides, env=agent_environment(request) or None)
 
 
@@ -76,14 +79,14 @@ def server_overrides(servers: list[McpServer]) -> tuple[str, ...]:
     overrides: list[str] = []
     for server in servers:
         key = f"mcp_servers.{server.name}"
-        if server.url is not None:
-            overrides.append(f"{key}.url={json.dumps(server.url)}")
-        else:
-            overrides += [
-                f"{key}.command={json.dumps(server.command[0])}",
-                f"{key}.args={json.dumps(server.command[1:])}",
-            ]
-        overrides += [f"{key}.enabled=true", f'{key}.default_tools_approval_mode="approve"']
+        overrides += [*_transport(server), f"{key}.enabled=true", f'{key}.default_tools_approval_mode="approve"']
         if server.disabled_tools:
             overrides.append(f"{key}.disabled_tools={json.dumps(server.disabled_tools)}")
     return tuple(overrides)
+
+
+def _transport(server: McpServer) -> list[str]:
+    key = f"mcp_servers.{server.name}"
+    if server.url is not None:
+        return [f"{key}.url={json.dumps(server.url)}"]
+    return [f"{key}.command={json.dumps(server.command[0])}", f"{key}.args={json.dumps(server.command[1:])}"]

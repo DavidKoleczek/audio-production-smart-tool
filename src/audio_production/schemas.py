@@ -3,7 +3,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple, get_args
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 SEMVER_PATTERN = r"^\d+\.\d+\.\d+$"
 SLUG_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
@@ -548,9 +548,253 @@ class RunResult(BaseModel):
 
 # endregion
 
-# region: Sound effects
+# region: Speech
 
-SfxStatus = Literal["running", "completed", "failed", "unknown"]
+# ElevenLabs's own model ID.
+SPEECH_MODEL = "eleven_v4"
+# ElevenLabs's own names for the formats, the default first. The first needs its Creator plan, and the last none.
+SpeechFormat = Literal["mp3_44100_192", "wav_48000", "opus_48000_192", "mp3_44100_128"]
+SPEECH_FORMATS: tuple[SpeechFormat, ...] = get_args(SpeechFormat)
+# ElevenLabs's own names for its effects. "none" takes one off speech that has it.
+SpeechFilter = Literal["none", "phone", "low_quality_phone", "bright_phone", "old_radio", "cheap_microphone", "robot"]
+SpeechRoom = Literal["none", "small_room", "big_room", "hall", "tunnel", "street", "valley", "forest"]
+SpeechBackground = Literal["none", "cafe", "call_center", "city", "keyboard"]
+# The languages Eleven v4 speaks, by the code it takes for each. It ignores any other code.
+SPEECH_LANGUAGES: dict[str, str] = {
+    "ace": "Acehnese",
+    "af": "Afrikaans",
+    "am": "Amharic",
+    "gcf": "Antillean Creole",
+    "ar": "Arabic",
+    "hy": "Armenian",
+    "as": "Assamese",
+    "ast": "Asturian",
+    "az": "Azerbaijani",
+    "ban": "Balinese",
+    "bci": "Baoule",
+    "ba": "Bashkir",
+    "eu": "Basque",
+    "be": "Belarusian",
+    "bn": "Bengali",
+    "bew": "Betawi",
+    "bhb": "Bhili",
+    "bik": "Bikol",
+    "bs": "Bosnian",
+    "bg": "Bulgarian",
+    "my": "Burmese",
+    "yue": "Cantonese",
+    "ca": "Catalan",
+    "ceb": "Cebuano",
+    "ny": "Chichewa",
+    "hr": "Croatian",
+    "cs": "Czech",
+    "da": "Danish",
+    "doi": "Dogri",
+    "nl": "Dutch",
+    "en": "English",
+    "et": "Estonian",
+    "ee": "Ewe",
+    "fan": "Fang",
+    "fil": "Filipino",
+    "fi": "Finnish",
+    "fr": "French",
+    "ff": "Fula (Pulaar)",
+    "gl": "Galician",
+    "ka": "Georgian",
+    "de": "German",
+    "el": "Greek",
+    "gu": "Gujarati",
+    "ha": "Hausa",
+    "he": "Hebrew",
+    "hi": "Hindi",
+    "hu": "Hungarian",
+    "is": "Icelandic",
+    "ilo": "Ilocano",
+    "id": "Indonesian",
+    "ga": "Irish",
+    "it": "Italian",
+    "jam": "Jamaican Creole",
+    "ja": "Japanese",
+    "jv": "Javanese",
+    "kab": "Kabyle",
+    "kam": "Kamba",
+    "kn": "Kannada",
+    "ks": "Kashmiri",
+    "kk": "Kazakh",
+    "km": "Khmer",
+    "rw": "Kinyarwanda",
+    "ky": "Kirghiz",
+    "kok": "Konkani",
+    "ko": "Korean",
+    "lo": "Lao",
+    "lv": "Latvian",
+    "ln": "Lingala",
+    "lt": "Lithuanian",
+    "lg": "Luganda",
+    "luy": "Luhya",
+    "lb": "Luxembourgish",
+    "mk": "Macedonian",
+    "mak": "Makasar",
+    "mg": "Malagasy",
+    "ms": "Malay",
+    "ml": "Malayalam",
+    "mt": "Maltese",
+    "zh": "Mandarin Chinese",
+    "mi": "Maori",
+    "mr": "Marathi",
+    "mn": "Mongolian",
+    "mfe": "Morisyen",
+    "ne": "Nepali",
+    "no": "Norwegian",
+    "oc": "Occitan",
+    "or": "Odia",
+    "ryu": "Okinawan",
+    "pap": "Papiamento",
+    "ps": "Pashto",
+    "fa": "Persian",
+    "pl": "Polish",
+    "pt": "Portuguese",
+    "pa": "Punjabi",
+    "ro": "Romanian",
+    "ru": "Russian",
+    "sas": "Sasak",
+    "sr": "Serbian",
+    "sn": "Shona",
+    "sd": "Sindhi",
+    "si": "Sinhala",
+    "sk": "Slovak",
+    "sl": "Slovenian",
+    "so": "Somali",
+    "ckb": "Sorani Kurdish",
+    "es": "Spanish",
+    "suk": "Sukuma",
+    "su": "Sundanese",
+    "sw": "Swahili",
+    "sv": "Swedish",
+    "tg": "Tajik",
+    "ta": "Tamil",
+    "tt": "Tatar",
+    "te": "Telugu",
+    "th": "Thai",
+    "bo": "Tibetan",
+    "ti": "Tigrinya",
+    "tn": "Tswana",
+    "tr": "Turkish",
+    "uk": "Ukrainian",
+    "ur": "Urdu",
+    "ug": "Uyghur",
+    "uz": "Uzbek",
+    "vi": "Vietnamese",
+    "cy": "Welsh",
+    "wo": "Wolof",
+    "yo": "Yoruba",
+    "zza": "Zaza",
+    "zu": "Zulu",
+}
+
+
+def _spoken(language: str) -> str:
+    code = language.strip().lower()
+    if code not in SPEECH_LANGUAGES:
+        raise ValueError(f"{language!r} is not the code of a language Eleven v4 speaks, such as en, fr, or yue")
+    return code
+
+
+class Voice(BaseModel):
+    """One of the user's voices in ElevenLabs: one they made, or one they saved from its library."""
+
+    id: str
+    name: str
+    description: str | None
+    labels: dict[str, str] = Field(description="What ElevenLabs lists it by, such as its gender, age, and accent")
+    made: bool = Field(description="Whether it is the user's own; False for one saved from the library")
+    takes_clone_strength: bool = Field(description="Whether it is a professional voice clone trained for Eleven v4")
+    price: float = Field(description="How many times what speech usually costs it does")
+    withdrawn: datetime | None = Field(description="When its owner takes it out of the library; None when they do not")
+    preview_url: str | None = Field(description="A clip of it, which is free to play")
+
+
+# The labels that tell one voice from another, in the order they are said. ElevenLabs gives them in any order.
+VOICE_LABELS = ("gender", "age", "accent", "descriptive", "use_case")
+
+
+class Voices(BaseModel):
+    """The user's voices in ElevenLabs, those they made first."""
+
+    voices: list[Voice]
+
+    def describe(self) -> str:
+        """One line for each voice, for a person or an agent to read."""
+        lines = []
+        for voice in self.voices:
+            labels = [voice.labels[label].replace("_", " ") for label in VOICE_LABELS if label in voice.labels]
+            facts = [voice.description or "", ", ".join(labels)]
+            if voice.takes_clone_strength:
+                facts.append("Takes --clone-strength")
+            if voice.price > 1:
+                facts.append(f"Costs {voice.price:g} times the usual")
+            if voice.withdrawn is not None:
+                facts.append(f"Its owner withdraws it on {voice.withdrawn:%Y-%m-%d}")
+            said = " ".join(f"{fact.strip().rstrip('.')}." for fact in facts if fact.strip())
+            lines.append(f"- {voice.name} ({voice.id}, {'made' if voice.made else 'saved'}): {said}")
+        return "\n".join(lines)
+
+
+class SpeechParameters(BaseModel):
+    """What speech is made with besides its text and its voice. None leaves one as it was, or to the tool's default."""
+
+    stability: Fraction | None = Field(
+        default=None, description="How even the delivery is, from 0, the most expressive, to 1"
+    )
+    similarity: Fraction | None = Field(default=None, description="How close it keeps to the voice, from 0 to 1")
+    clone_strength: Fraction | None = Field(
+        default=None,
+        description="How close it keeps to the recordings a professional voice clone was trained on, from 0 to 1",
+    )
+    language: Annotated[str, AfterValidator(_spoken)] | None = Field(
+        default=None, description="Its code, one of `SPEECH_LANGUAGES`; detected from the text when None"
+    )
+    output_format: SpeechFormat | None = None
+    filter: SpeechFilter | None = Field(default=None, description="What the voice is heard through")
+    room: SpeechRoom | None = Field(default=None, description="Where the voice is")
+    echo: Fraction | None = Field(default=None, description="How much of the room is heard, from 0 to 1")
+    background: SpeechBackground | None = Field(default=None, description="What is heard behind the voice")
+    distance: Fraction | None = Field(default=None, description="How far away the voice is, from 0, close, to 1")
+    position: Annotated[float, Field(ge=-1, le=1)] | None = Field(
+        default=None, description="Where the voice is from side to side, from -1, left, to 1, right"
+    )
+
+
+class Speech(BaseModel):
+    """What speech was made with besides its text.
+
+    A choice is kept by its name alone, so one kept that the tool no longer offers still reads.
+    """
+
+    voice_id: str
+    voice: str = Field(description="The voice's name then")
+    stability: float
+    similarity: float
+    clone_strength: float | None = Field(default=None, description="None when it was left to ElevenLabs")
+    language: str | None = Field(default=None, description="None when it was detected from the text")
+    output_format: str = Field(description="ElevenLabs's own name for it")
+    filter: str | None = None
+    room: str | None = None
+    echo: float | None = Field(default=None, description="None without a room")
+    background: str | None = None
+    distance: float = 0
+    position: float = 0
+
+
+# endregion
+
+# region: Sounds
+
+# What a sound is: a sound effect or speech.
+SoundKind = Literal["sfx", "speech"]
+# What a request to the agent is for: sounds of a kind, or for `chat` whatever its message asks.
+RequestKind = Literal["sfx", "speech", "chat"]
+AudioStatus = Literal["running", "completed", "failed", "unknown"]
 SfxModel = Literal["eleven_text_to_sound_v3"]
 # The audio provider's models a sound effect is made with. The first is the one used when none is named.
 SFX_MODELS: tuple[SfxModel, ...] = get_args(SfxModel)
@@ -575,12 +819,12 @@ class SfxFlow(BaseModel):
     created: datetime
 
 
-class SfxTake(BaseModel):
+class AudioTake(BaseModel):
     """One sound a call made."""
 
     generation_id: str
     session_id: str | None = None
-    status: SfxStatus = Field(description="`unknown` when the agent's run ended before the take did")
+    status: AudioStatus = Field(description="`unknown` when the agent's run ended before the take did")
     credits: float | None = Field(default=None, description="What it was charged, in the audio provider's credits")
     duration_seconds: float | None = None
     files: list[str] = Field(
@@ -588,12 +832,17 @@ class SfxTake(BaseModel):
         description="The audio files saved from it, each by its path in the directory, with forward slashes",
     )
     deleted: bool = Field(default=False, description="Whether it was saved, and every file of it was deleted since")
+    seed: int | None = Field(
+        default=None, description="For speech, what its delivery came from; the same one again gives a similar delivery"
+    )
 
 
-class SfxCall(BaseModel):
-    """One request to an audio provider, kept from the time it is made."""
+class AudioCall(BaseModel):
+    """One request to an audio provider for a sound of either kind, kept from the time it is made. One filled in and not
+    sent has the status `draft`, and is kept as a form in a tab of the app."""
 
     id: str
+    kind: SoundKind = "sfx"
     audio_provider: AudioProvider = "elevenlabs"
     run_id: str | None = Field(default=None, description="The agent's run that made it; None when no agent did")
     tool_call_id: str | None = Field(
@@ -611,15 +860,18 @@ class SfxCall(BaseModel):
     label: str | None = Field(
         default=None, description="The sound's name: its node's on the flow, or its file's once that was renamed"
     )
-    prompt: str | None = None
+    prompt: str | None = Field(default=None, description="What the sound was made from; for speech, the text spoken")
     model: str | None = Field(default=None, description="The audio provider's own model ID")
-    parameters: SfxParameters = Field(default_factory=SfxParameters)
-    takes: list[SfxTake] = Field(default_factory=list)
-    status: SfxStatus
+    parameters: SfxParameters = Field(
+        default_factory=SfxParameters, description="What a sound effect was made with; empty for speech"
+    )
+    speech: Speech | None = Field(default=None, description="What speech was made with; None for a sound effect")
+    takes: list[AudioTake] = Field(default_factory=list)
+    status: AudioStatus | Literal["draft"]
     error: str | None = None
 
 
-class SfxCredits(BaseModel):
+class AudioCredits(BaseModel):
     """An account's credits with the audio provider, as they were last read, which is before each sound is made."""
 
     used: int
@@ -628,14 +880,17 @@ class SfxCredits(BaseModel):
     read: datetime = Field(description="When they were read; the audio provider's own count runs minutes behind")
 
 
-class SfxRecord(BaseModel):
-    """What made a sound effect in a workspace, kept in a file of its own so a project can commit it."""
+class AudioRecord(BaseModel):
+    """What made a sound of either kind in a workspace, kept in a file of its own so a project can commit it."""
 
     name: str = Field(description="The audio file's path in the directory, with forward slashes")
+    kind: SoundKind = "sfx"
     audio_provider: AudioProvider = "elevenlabs"
     model: str | None = None
-    prompt: str | None = None
+    prompt: str | None = Field(default=None, description="What the sound was made from; for speech, the text spoken")
     parameters: SfxParameters = Field(default_factory=SfxParameters)
+    speech: Speech | None = Field(default=None, description="What speech was made with; None for a sound effect")
+    seed: int | None = Field(default=None, description="For speech, what its delivery came from")
     duration_seconds: float = Field(description="As decoded from the file")
     credits: float | None = None
     flow_id: str | None = None
@@ -645,17 +900,19 @@ class SfxRecord(BaseModel):
     saved: datetime
 
 
-class SfxCreated(BaseModel):
-    """The sound effects saved from one provider call."""
+class AudioCreated(BaseModel):
+    """The sounds saved from one provider call."""
 
-    call: SfxCall = Field(description="The call that made the sound, with every take")
-    saved: list[SfxRecord] = Field(description="The record of each take saved, in the order they were made")
-    credits: SfxCredits | None = Field(description="The account's credits before the sound was made")
+    call: AudioCall = Field(description="The call that made the sound, with every take, or a draft of it")
+    saved: list[AudioRecord] = Field(description="The record of each take saved, in the order they were made")
+    credits: AudioCredits | None = Field(
+        description="The account's credits before the sound was made; None when they were not read, as for speech"
+    )
     tab: "AppTab | None" = Field(default=None, description="The app's tab the takes were added to, when one was named")
 
 
-class SfxActivity(BaseModel):
-    """What the agents that make a workspace's sound effects did, run by run, and what they made."""
+class AudioActivity(BaseModel):
+    """What the agents that make a workspace's sounds did, run by run, and what they made."""
 
     runs: list[RunRecord] = Field(
         description="Every run, oldest first, several of them `running` when several agents work at once; one whose "
@@ -665,13 +922,13 @@ class SfxActivity(BaseModel):
         description="Each run's together and in order, the runs oldest first; a run's begin with `started`, which has "
         "its request, and end with `finished` or `failed`, which has its result"
     )
-    calls: list[SfxCall] = Field(description="Every call to make sounds, oldest first")
+    calls: list[AudioCall] = Field(description="Every call to make sounds, oldest first")
     chat_names: dict[str, str] = Field(
         description="The name of each chat that was given one, by the id of its first run, which its runs have as "
         "`chat`"
     )
     flow: SfxFlow | None = Field(description="The flow new sounds are made on; None when the next sound makes one")
-    credits: SfxCredits | None = Field(description="None before the first sound")
+    credits: AudioCredits | None = Field(description="None before the first sound")
     cursor: str | None = Field(
         description="Pass as `after` to get only the events from here on; None when there has been no run"
     )
@@ -802,6 +1059,13 @@ class AppHotkeys(BaseModel):
     problems: HotkeyProblems
 
 
+class SpeechTagGroup(BaseModel):
+    """One named group of delivery tags shown in the speech transcript editor."""
+
+    label: str
+    tags: list[str] = Field(default_factory=list)
+
+
 class AppSettings(BaseModel):
     """app-settings.json in the user's config directory: how the person set up the app, the same in every workspace."""
 
@@ -821,6 +1085,15 @@ class AppSettings(BaseModel):
         default=None, description="What a recording of the microphone is made from; None for the system's default"
     )
     hotkeys: Hotkeys = Field(default_factory=Hotkeys)
+    speech_tag_groups: list[SpeechTagGroup] | None = Field(
+        default=None,
+        description="Delivery tag groups for speech transcripts, without brackets; None for the defaults",
+    )
+    composer_height: int | None = Field(
+        default=None,
+        ge=80,
+        description="Height in pixels the person dragged the chat composer to; None for automatic",
+    )
 
 
 class AppTab(BaseModel):
@@ -847,12 +1120,25 @@ class AppMaking(BaseModel):
         description="The audio file of the tab its own go after; None for the first place. After every other once the "
         "tab no longer has it"
     )
+    kind: SoundKind = "sfx"
     name: str = Field(description="The sound's name, which is its first file's path less the extension")
     prompt: str | None = Field(description="None when only the audio provider has it")
     takes: int
     started: datetime
     pid: int = Field(description="The process making it; when that is gone, so is the sound")
     opened: bool = Field(description="Whether the tab was opened for it, so closes again when nothing comes of it")
+
+
+class AppDraft(BaseModel):
+    """A sound filled in and not made: a form in a tab of the app, to look over and have made."""
+
+    tab: str = Field(description="The id of the tab")
+    after: str | None = Field(
+        description="The audio file of the tab it goes after; None for the first place. After every other once the tab no "
+        "longer has it"
+    )
+    takes: int
+    call: AudioCall = Field(description="What it is to be made with, which was not sent")
 
 
 class AppSfxPicks(SfxParameters):
@@ -868,6 +1154,18 @@ class AppSfxPicks(SfxParameters):
     agent_provider: str | None = None
     model: str | None = Field(default=None, description="The agent provider's model the agent runs on")
     reasoning_effort: str | None = None
+
+
+class AppSpeechPicks(SpeechParameters):
+    """What the person last picked for speech in the workspace. None leaves a pick to the agent, or to the tool's
+    default.
+
+    A voice is kept by its ID and name alone, so one kept that is no longer in ElevenLabs still reads.
+    """
+
+    voice_id: str | None = None
+    voice: str | None = Field(default=None, description="The voice's name as last seen")
+    takes: int = Field(default=1, ge=1, le=4, description="How many takes of each speech to make")
 
 
 class AppState(BaseModel):
@@ -891,7 +1189,16 @@ class AppState(BaseModel):
     making: list[AppMaking] = Field(
         default_factory=list, description="The sounds being made for the tabs, in the order they were asked for"
     )
+    drafts: list[AppDraft] = Field(
+        default_factory=list, description="The sounds filled in and not made, in the order they were filled in"
+    )
+    kind: RequestKind = Field(
+        default="sfx", description="What the chat is set to: making sound effects, making speech, or just chatting"
+    )
     sfx: AppSfxPicks = Field(default_factory=AppSfxPicks, description="What a request from the chat is sent with")
+    speech: AppSpeechPicks = Field(
+        default_factory=AppSpeechPicks, description="What speech is made with from the chat or a new form"
+    )
     revision: int = Field(
         default=0,
         ge=0,

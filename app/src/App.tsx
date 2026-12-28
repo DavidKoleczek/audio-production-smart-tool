@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { onDisplay } from "@/connection/app";
 import { useOnline } from "@/connection/online";
+import { KeyDialog } from "@/features/settings/KeyDialog";
 import {
   useWorkspaces,
   useWorkspaceWait,
@@ -50,6 +51,7 @@ function App() {
         open={!online && !dismissed}
         onClose={() => setDismissed(true)}
       />
+      <KeyDialog />
     </>
   );
 }

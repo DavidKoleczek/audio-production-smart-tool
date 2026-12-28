@@ -31,10 +31,23 @@ from mcp.types import (
 )
 
 from audio_production.capabilities.app import uploads, windows_app
-from audio_production.capabilities.app.resources import clear_old_flacs, is_audio_resource, is_reference_resource
+from audio_production.capabilities.app.resources import (
+    clear_old_flacs,
+    is_audio_resource,
+    is_reference_resource,
+    is_voice_preview_resource,
+)
 from audio_production.capabilities.app.server import App, serve_app, view
 from audio_production.capabilities.app.showing import Showing
-from audio_production.capabilities.app.tools import AUDIO_FILE, OPEN_APP, REFERENCE_FILE, VIEW, VIEW_META, VIEW_URI
+from audio_production.capabilities.app.tools import (
+    AUDIO_FILE,
+    OPEN_APP,
+    REFERENCE_FILE,
+    VIEW,
+    VIEW_META,
+    VIEW_URI,
+    VOICE_PREVIEW,
+)
 from audio_production.capabilities.app.view_tools import VIEW_TOOLS
 from audio_production.schemas import AudioProductionError
 
@@ -129,7 +142,7 @@ class AppServer:
     async def _list_resource_templates(
         self, ctx: ServerRequestContext[Any], params: PaginatedRequestParams | None
     ) -> ListResourceTemplatesResult:
-        templates = [AUDIO_FILE, REFERENCE_FILE] if client_supports_apps(ctx) else []
+        templates = [AUDIO_FILE, REFERENCE_FILE, VOICE_PREVIEW] if client_supports_apps(ctx) else []
         return ListResourceTemplatesResult(resource_templates=templates)
 
     async def _read_resource(
@@ -147,12 +160,16 @@ class AppServer:
             if is_reference_resource(params.uri):
                 content = await asyncio.to_thread(self.showing.reference_resource, params.uri, current)
                 return ReadResourceResult(contents=[content])
+            if is_voice_preview_resource(params.uri):
+                content = await asyncio.to_thread(self.showing.voice_preview_resource, params.uri)
+                return ReadResourceResult(contents=[content])
         except AudioProductionError as error:
             raise MCPError(INVALID_PARAMS, str(error)) from None
         raise MCPError(
             INVALID_PARAMS,
             f"'{params.uri}' is not a resource of this server. It has {VIEW_URI}, each audio file for playing at "
-            f"{AUDIO_FILE.uri_template}, and each it offers to attach at {REFERENCE_FILE.uri_template}.",
+            f"{AUDIO_FILE.uri_template}, each it offers to attach at {REFERENCE_FILE.uri_template}, and each voice "
+            f"preview at {VOICE_PREVIEW.uri_template}.",
         )
 
     async def _call_tool_or_explain(

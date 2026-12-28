@@ -12,12 +12,11 @@
 
 ### ElevenLabs
 
-Uses the [ElevenLabs Speech-to-Text API](https://elevenlabs.io/docs/api-reference/speech-to-text/convert) (`scribe_v3` by default; override with `model_id`) with an [ElevenLabs API key](providers.md#elevenlabs-api-key).
+Uses the [ElevenLabs Speech-to-Text API](https://elevenlabs.io/docs/api-reference/speech-to-text/convert) (override the default model with `model_id`) with an [ElevenLabs API key](providers.md#elevenlabs-api-key).
 
 - Accepts all API parameters via `--option` / `options` (run `audio-production speech-to-text --help` for the full list).
-- Uploads mono 16 kHz 16-bit FLAC with metadata and filename stripped (`use_multi_channel` preserves channels; `file_format=pcm_s16le_16` sends raw PCM instead).
-- `source_url` transcribes a remote URL instead of a local file; `token` authenticates with a single-use token instead of an API key.
-- Billed per call (~18 credits per minute of audio; some options add surcharges).
+- Converts audio to mono 16 kHz FLAC with metadata stripped before upload (pass `use_multi_channel` to preserve channels, or `file_format=pcm_s16le_16` for raw PCM).
+- Pass `source_url` to transcribe a remote URL instead of a local file, or `token` to authenticate with a single-use token instead of an API key.
 - Request timeout is 15 minutes.
 
 ## Python API

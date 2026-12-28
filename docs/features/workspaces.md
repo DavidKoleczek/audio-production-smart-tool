@@ -39,4 +39,4 @@ An audio file is identified by its path inside `.audio-production/` using forwar
 
 ## Decoding
 
-Audio decoding and waveform extraction use ffmpeg bundled through `imageio-ffmpeg`, so no separate ffmpeg installation is required. It is a GPL build invoked as a separate process.
+Audio decoding and waveform extraction use the bundled ffmpeg binary (`imageio-ffmpeg`), so no separate ffmpeg installation is required.

@@ -9,7 +9,7 @@ import {
   newChat,
   selectThread,
   writeMessage,
-  type SoundSettings,
+  type InsertedSound,
 } from "@/features/chat/chat";
 import { ChatPane } from "@/features/chat/ChatPane";
 import type { Thread } from "@/features/chat/thread";
@@ -171,13 +171,9 @@ export function Workspace({ display }: { display: Display }) {
     openChat();
   };
 
-  const writeInChat = (
-    thread: Thread | null,
-    message: string,
-    settings: SoundSettings,
-  ) => {
+  const writeInChat = (thread: Thread | null, inserted: InsertedSound) => {
     openChat();
-    writeMessage(thread, message, settings);
+    writeMessage(thread, inserted);
   };
 
   const startChat = () => {

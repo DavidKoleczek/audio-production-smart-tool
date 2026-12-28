@@ -15,10 +15,11 @@ import type {
   AudioView,
   CreateChatGPTArguments,
   CreateSfxArguments,
+  CreateSpeechArguments,
   ElevenLabsKeyStatus,
   InstallSkillArguments,
   IntelligenceModels,
-  ProduceSfxArguments,
+  ProduceAudioArguments,
   RecordAudioArguments,
   RecordingDevices,
   ReferenceEntry,
@@ -26,10 +27,12 @@ import type {
   ReferenceLibrary,
   SavedTrack,
   SentReference,
-  SfxActivity,
+  AudioActivity,
+  AudioCall,
   SfxModels,
   SkillAgents,
   ViewTools,
+  Voices,
   WindowsApp,
 } from "@/connection/api.gen";
 import { app } from "@/connection/app";
@@ -38,12 +41,20 @@ import { answered, UNREACHABLE, until } from "@/connection/online";
 
 const AUDIO_PREFIX = "audio-production://audio/";
 const REFERENCE_PREFIX = "audio-production://reference/";
+const VOICE_PREFIX = "audio-production://voice/";
 
 // What the server takes and returns is written from its own tools, so a call here cannot name what it does not have.
 export type * from "@/connection/api.gen";
 
 /** `FileSort` in schemas.py: what a list of files is in the order of. */
 export type FileSort = AppSettings["audio_sort"];
+export type SoundKind = AudioCall["kind"];
+/** What a message to the agent is for: a kind of sound, or just to chat. */
+export type RequestKind = AppState["kind"];
+export type SpeechFormat = NonNullable<CreateSpeechArguments["output_format"]>;
+export type SpeechFilter = NonNullable<CreateSpeechArguments["filter"]>;
+export type SpeechRoom = NonNullable<CreateSpeechArguments["room"]>;
+export type SpeechBackground = NonNullable<CreateSpeechArguments["background"]>;
 
 // How many parts of an audio file are read at once.
 const READS_AT_ONCE = 4;
@@ -57,6 +68,8 @@ const RUNTIME_TIMEOUT_MS = 120_000;
 const SKILL_TIMEOUT_MS = 340_000;
 // Making a sound starts a runtime, waits its turn on the flow, and then waits for the takes.
 const SOUND_TIMEOUT_MS = 300_000;
+// A long speech transcript can take several minutes.
+const SPEECH_TIMEOUT_MS = 900_000;
 
 // What a call fails with when the app no longer shows the workspace the view does.
 const WORKSPACE_LOST: ReadonlySet<string | null> = new Set([
@@ -335,6 +348,14 @@ export function readReferenceAudio(path: string): Promise<Blob> {
   );
 }
 
+/** The preview clip of one of the user's ElevenLabs voices, by its ID, for playing. */
+export function readVoicePreview(voiceId: string): Promise<Blob> {
+  return readWhole(
+    (offset) =>
+      `${VOICE_PREFIX}${encodeURIComponent(voiceId)}?offset=${offset}`,
+  );
+}
+
 /** How the person set up the app, the same in every workspace. */
 export function readAppSettings(): Promise<AppSettings> {
   return callOnceAnswered("read_app_settings", {});
@@ -466,13 +487,13 @@ export async function pinReferenceFolder(): Promise<string | null> {
 }
 
 /**
- * Start an agent in the app's workspace on a request for sound effects, and return its run's id. The agent runs in a
+ * Start an agent in the app's workspace on a request for sounds, and return its run's id. The agent runs in a
  * process of its own, so it goes on when the app closes.
  */
-export async function produceSfx(
-  request: ProduceSfxArguments,
+export async function produceAudio(
+  request: ProduceAudioArguments,
 ): Promise<string> {
-  const started = await callTool("produce_sfx", request, RUNTIME_TIMEOUT_MS);
+  const started = await callTool("produce_audio", request, RUNTIME_TIMEOUT_MS);
   return started.run_id;
 }
 
@@ -494,18 +515,30 @@ export async function createElevenlabsSfx(
   await callTool("create_elevenlabs_sfx", request, SOUND_TIMEOUT_MS);
 }
 
+/** Make speech in ElevenLabs with no agent; resolves once it is saved. */
+export async function createElevenlabsSpeech(
+  request: CreateSpeechArguments,
+): Promise<void> {
+  await callTool("create_elevenlabs_speech", request, SPEECH_TIMEOUT_MS);
+}
+
+/** The user's voices in ElevenLabs, for speech. */
+export function listVoices(): Promise<Voices> {
+  return callTool("list_voices", {}, RUNTIME_TIMEOUT_MS);
+}
+
 /** Send a message to the agent of the run `runId` while it works, with files for it to work from. */
-export async function steerSfx(
+export async function steerAudio(
   runId: string,
   message: string,
   references: SentReference[],
 ): Promise<void> {
-  await callTool("steer_sfx", { message, run_id: runId, references });
+  await callTool("steer_audio", { message, run_id: runId, references });
 }
 
 /** Ask the agent of the run `runId` to stop. */
-export async function cancelSfx(runId: string): Promise<void> {
-  await callTool("cancel_sfx", { run_id: runId });
+export async function cancelAudio(runId: string): Promise<void> {
+  await callTool("cancel_audio", { run_id: runId });
 }
 
 /** Give the chat that has the run `runId` another name. */
@@ -514,8 +547,10 @@ export async function renameChat(name: string, runId: string): Promise<void> {
 }
 
 /** What the workspace's agents did and made; with `after`, a cursor an earlier read gave, only the events since. */
-export function readSfxActivity(after: string | null): Promise<SfxActivity> {
-  return callOnceAnswered("read_sfx_activity", { after });
+export function readAudioActivity(
+  after: string | null,
+): Promise<AudioActivity> {
+  return callOnceAnswered("read_audio_activity", { after });
 }
 
 /** The ElevenLabs models a sound effect is made with. */

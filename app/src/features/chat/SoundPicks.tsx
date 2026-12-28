@@ -7,13 +7,26 @@ import {
 } from "@/components/ui/popover";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
-import type { AppSfxPicks, SfxFlow, SfxModels } from "@/connection/api";
+import type {
+  AppSfxPicks,
+  SfxFlow,
+  SfxModels,
+  SoundKind,
+} from "@/connection/api";
 import { DEFAULT_APP_STATE } from "@/connection/api.gen";
 import { durationFor, MAX_TAKES, soundModelLabel } from "@/features/chat/calls";
 import { setNewFlow, type SoundSettings } from "@/features/chat/chat";
 import { ElevenLabsLink } from "@/features/chat/ElevenLabsLink";
 import { ParameterRow, SoundParameters } from "@/features/chat/SoundParameters";
+import {
+  speechPicksSummary,
+  type SpeechSettingsValue,
+} from "@/features/speech/speech";
+import { SpeechRows } from "@/features/speech/SpeechSettings";
+import { useVoices } from "@/features/speech/voices";
 import { secondsLabel } from "@/lib/format";
+
+import { cn } from "@/lib/utils";
 
 const TAKES = Array.from({ length: MAX_TAKES }, (_, index) => ({
   value: `${index + 1}`,
@@ -36,8 +49,8 @@ const DEFAULT_PICKS: SoundSettings = {
   takes,
 };
 
-/** What was picked for the sounds, in a few words. */
-function summary(picks: AppSfxPicks, newFlow: boolean): string {
+/** What was picked for the sound effects, in a few words. */
+function sfxSummary(picks: AppSfxPicks, newFlow: boolean): string {
   const parts = [
     picks.audio_provider === "chatgpt" ? "ChatGPT" : "ElevenLabs",
     picks.takes === 1 ? "1 take" : `${picks.takes} takes`,
@@ -57,7 +70,7 @@ function summary(picks: AppSfxPicks, newFlow: boolean): string {
   return parts.join(", ");
 }
 
-type Picked = {
+type SfxPicked = {
   picks: AppSfxPicks;
   onPick: (change: Partial<SoundSettings>) => void;
   /** The models sounds are made with; null until read. */
@@ -68,10 +81,11 @@ type Picked = {
 };
 
 /**
- * What the sounds of a request are made with, which the agent is told as the person's picks: the ElevenLabs model, the
- * parameters, how many takes, and whether to make a new flow. A parameter left on Auto is the agent's choice.
+ * What the sound effects of a request are made with, which the agent is told as the person's picks: the ElevenLabs
+ * model, the parameters, how many takes, and whether to make a new flow. A parameter left on Auto is the agent's
+ * choice.
  */
-export function SoundRows({ picks, onPick, sfx, newFlow, flow }: Picked) {
+export function SoundRows({ picks, onPick, sfx, newFlow, flow }: SfxPicked) {
   const eleven = picks.audio_provider === "elevenlabs";
   const model =
     sfx?.models.find((each) => each === picks.sfx_model) ?? sfx?.default;
@@ -148,41 +162,93 @@ export function SoundRows({ picks, onPick, sfx, newFlow, flow }: Picked) {
   );
 }
 
-/** `SoundRows` for the next message of a chat, behind a button that says what is picked. */
-export function SoundPicks(props: Picked) {
-  const { picks, onPick, newFlow } = props;
-  const picked = summary(picks, newFlow);
+/** `SoundRows` or `SpeechRows` for the next message of a chat, behind a button summarizing what is picked. */
+export function SoundPicks({
+  kind,
+  picks,
+  onPick,
+  speechPicks,
+  onPickSpeech,
+  sfx,
+  newFlow,
+  flow,
+  disabled = false,
+}: SfxPicked & {
+  kind: SoundKind;
+  speechPicks: SpeechSettingsValue;
+  onPickSpeech: (change: Partial<SpeechSettingsValue>) => void;
+  disabled?: boolean;
+}) {
+  const { voices } = useVoices();
+  const picked =
+    kind === "speech"
+      ? speechPicksSummary(speechPicks, voices)
+      : sfxSummary(picks, newFlow);
   return (
-    <Popover>
+    <Popover key={disabled ? "disabled" : "enabled"}>
       <PopoverTrigger
         render={
           <Button
             size="sm"
-            aria-label={`Sound settings: ${picked}`}
+            disabled={disabled}
+            aria-label={`${kind === "speech" ? "Speech" : "Sound"} settings: ${picked}`}
             className="min-w-0 shrink"
           />
         }
       >
         <Icon name="sliders" />
-        <span className="truncate text-ink-muted">{picked}</span>
+        <span
+          className={cn(
+            "truncate",
+            disabled ? "text-ink-faint" : "text-ink-muted",
+          )}
+        >
+          {picked}
+        </span>
       </PopoverTrigger>
       <PopoverContent
         side="top"
-        align="start"
-        label="Sound settings"
-        className="flex w-80 flex-col gap-1.5 p-3"
+        align="end"
+        label={kind === "speech" ? "Speech settings" : "Sound settings"}
+        className="flex max-h-[min(500px,var(--available-height))] w-80 flex-col gap-1.5 overflow-y-auto p-3"
       >
-        <SoundRows {...props} />
-        <Button
-          size="sm"
-          className="-ml-2 self-start"
-          onClick={() => {
-            onPick(DEFAULT_PICKS);
-            setNewFlow(false);
-          }}
-        >
-          Reset
-        </Button>
+        {kind === "speech" ? (
+          <>
+            <SpeechRows
+              value={speechPicks}
+              onChange={onPickSpeech}
+              allowAutoVoice
+              popupSide="top"
+            />
+            <Button
+              size="sm"
+              className="-ml-2 self-start"
+              onClick={() => onPickSpeech(DEFAULT_APP_STATE.speech)}
+            >
+              Reset
+            </Button>
+          </>
+        ) : (
+          <>
+            <SoundRows
+              picks={picks}
+              onPick={onPick}
+              sfx={sfx}
+              newFlow={newFlow}
+              flow={flow}
+            />
+            <Button
+              size="sm"
+              className="-ml-2 self-start"
+              onClick={() => {
+                onPick(DEFAULT_PICKS);
+                setNewFlow(false);
+              }}
+            >
+              Reset
+            </Button>
+          </>
+        )}
       </PopoverContent>
     </Popover>
   );

@@ -1,62 +1,58 @@
 # Providers
 
-Model-backed capabilities run an AI agent through an agent provider (`codex` or `claude`). Generating sound effects connects that agent provider to an audio provider (ElevenLabs or ChatGPT Sound) over MCP.
+Model-backed capabilities run an AI agent through an agent provider (`codex` or `claude`). Generating sound effects connects that agent provider to an audio provider (ElevenLabs or ChatGPT Sound) over MCP. Speech uses ElevenLabs's API with an [API key](#elevenlabs-api-key).
 
 ## Agent providers
 
 Install one or both agent providers through optional package extras (`codex`, `claude`, or `all`). When no agent provider is specified, Audio Production selects the first installed provider in order: `codex`, then `claude`.
 
-- `codex`: Built on the [OpenAI Codex SDK](https://github.com/openai/codex/tree/main/sdk/python). Uses the Codex CLI sign-in (ChatGPT or API key) and `~/.codex/config.toml`. Default model: `gpt-6.3-astra` at `medium` reasoning effort.
-- `claude`: Built on the [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-python). Uses Claude Code settings and credentials (`ANTHROPIC_API_KEY` or a cloud provider). Default model: `claude-opus-5-6` at `medium` reasoning effort. On Windows, its shell is Git Bash, or Claude Code's PowerShell tool if Git Bash is absent.
+- `codex`: Built on the [OpenAI Codex SDK](https://github.com/openai/codex/tree/main/sdk/python). Uses the Codex CLI sign-in (ChatGPT or API key) and `~/.codex/config.toml`.
+- `claude`: Built on the [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-python). Uses Claude Code settings and credentials (`ANTHROPIC_API_KEY` or a cloud provider). On Windows, its shell is Git Bash, or Claude Code's PowerShell tool if Git Bash is absent.
 
-An agent runs inside the workspace with its provider's shell, file, and web tools plus the user's configured MCP servers. Runs execute without interactive approval prompts and without a tool to ask the user questions. Claude runs in auto mode, where Claude Code refuses actions it judges risky and tells the agent why.
-
-Both providers implement the `Intelligence` protocol in `audio_production.intelligence.interface`.
-
-- `capabilities/produce_sfx/agent_setup/agent_request.py`: What a sound effects agent is given: its prompt, skills, MCP servers, and environment.
-- `intelligence/codex/setup.py`: The Codex SDK options made from it.
-- `intelligence/claude/setup.py`: The Claude Agent SDK options made from it.
+An agent runs inside the workspace with its provider's shell, file, and web tools plus the user's configured MCP servers. Runs execute without interactive approval prompts or question tools.
 
 ## Intelligence models and hearing
 
-Listing intelligence models returns the curated models for installed agent providers, their supported reasoning efforts, default efforts, and whether each model has `hearing`.
+Run `list-intelligence-models` to see the curated models for installed agent providers, their default models and reasoning efforts, and whether each model has `hearing`.
 
 - A capability also accepts any other model name supported by its agent provider.
-- Among the listed models, only `gpt-6.3-astra` has `hearing` (it can listen to audio returned by a tool).
+- Models with `hearing` can listen to audio returned by a tool.
 - Claude Code returns tool audio to the agent as a notice that it was saved to a file, so Claude models inspect generated audio with `view-audio` instead.
 
 ## Audio providers
 
-Select the audio provider independently of the agent with `--audio-provider`. For transcription providers, see [Speech to text](speech-to-text.md).
+Select the audio provider for sound effects independently of the agent with `--audio-provider`. Speech is made with ElevenLabs. For transcription providers, see [Speech to text](speech-to-text.md).
 
 ### ChatGPT Sound
 
-Install the `codex` extra, sign in to Codex with ChatGPT and enable the Sound plugin. Both Codex and Claude agents use that connection. No ElevenLabs sign-in is required.
+Install the `codex` extra, sign in to Codex with ChatGPT, and enable the Sound plugin. Both Codex and Claude agents use that connection; no ElevenLabs sign-in is required.
 
-`create-chatgpt-sfx` opens an ephemeral Codex thread, checks the Sound connector on `codex_apps`, and calls it through `mcpServer/tool/call` without starting an agent turn. The connection retains the MCP resource links until the files are downloaded.
+`create-chatgpt-sfx` calls the Sound connector directly through Codex without running an AI agent.
 
 ### ElevenLabs
 
-Sound effect generation uses ElevenLabs's hosted [MCP server](https://elevenlabs.io/docs/eleven-api/resources/mcp-server) at `https://api.elevenlabs.io/v1/mcp` (named `elevenlabs`) and does not use an API key.
+Sound effect generation uses ElevenLabs's hosted [MCP server](https://elevenlabs.io/docs/eleven-api/resources/mcp-server) and does not require an API key.
 
-Each agent provider signs in to the ElevenLabs MCP server once, with [`sign-in-audio-provider`](#sign-in-audio-provider), which opens a browser for OAuth. It runs the runtime that comes with the agent provider's SDK, so the Codex CLI and Claude Code do not have to be installed. Sign-in is keyed by server name and URL and applies to every workspace.
+Each agent provider signs in to the ElevenLabs MCP server once with [`sign-in-audio-provider`](#sign-in-audio-provider), which opens a browser for OAuth. It uses the runtime bundled with the agent provider's SDK, so the standalone Codex CLI or Claude Code does not need to be installed. Sign-in applies across all workspaces.
 
-- `codex`: Modifies nothing in `~/.codex/config.toml`.
-- `claude`: Claude Code only signs in to servers registered in its settings, so the server is added there for `claude/` in the user's state directory.
+- `codex`: Leaves `~/.codex/config.toml` unchanged.
+- `claude`: Registers the server under `claude/` in the user state directory (see [Storage](../06-storage.md#user-state-directory)).
 
 ## ElevenLabs API key
 
-`speech-to-text` reads `ELEVENLABS_API_KEY` from the environment, falling back to a key saved in the OS [credential store](../06-storage.md#credential-store). Create a key with Speech to Text access at [ElevenLabs](https://elevenlabs.io/app/developers/api-keys).
+Speech and `speech-to-text` read `ELEVENLABS_API_KEY` from the environment, falling back to a key saved in the OS [credential store](../06-storage.md#credential-store). Create a key at [ElevenLabs](https://elevenlabs.io/app/developers/api-keys) with:
 
-- Keys can also be saved from the app's Settings menu via a local dialog on the server.
-- The key is never written to disk by the tool or returned by any API or MCP tool.
-- On systems without a credential store, `save_elevenlabs_api_key` raises `no-credential-store`; set `ELEVENLABS_API_KEY` instead.
+- Text to Speech and Voices access for [speech](speech.md).
+- Speech to Text access for [`speech-to-text`](speech-to-text.md).
+
+Keys can also be saved from the app's Settings menu via a local dialog on the server. The key is never written to disk by the tool or returned by any API or MCP tool. On systems without a credential store, `save_elevenlabs_api_key` raises `no-credential-store`; set `ELEVENLABS_API_KEY` instead.
 
 ## How calls reach ElevenLabs
 
-- Deterministic ElevenLabs calls (`create-elevenlabs-sfx`) invoke the MCP server through an agent provider's stored sign-in via `mcp_connection` in `audio_production.intelligence.interface` without running an AI model. Because neither SDK documents this connection path, the `codex` and `claude` extras pin `openai-codex` and `claude-agent-sdk` to exact versions.
-- When an agent runs, Audio Production replaces any `elevenlabs` MCP server in the user's settings with its managed configuration. The agent can call all of the server's tools except `get_more_tools` (disabled because it only logs agent intent to ElevenLabs), and is instructed to use `create-elevenlabs-sfx` unless the user requests an ElevenLabs tool or the command does not cover the task.
-- A run waits up to one minute for the MCP server to connect before sending its first message. Missing sign-in fails with reason `mcp-not-signed-in` (including the sign-in command); a connection timeout fails with `mcp-not-connected`.
+- `create-elevenlabs-speech` and `list-voices` call ElevenLabs's HTTP API directly with the API key.
+- `create-elevenlabs-sfx` invokes the ElevenLabs MCP server using an installed agent provider's OAuth sign-in, without running an AI model.
+- During agent runs, Audio Production supplies a managed `elevenlabs` MCP configuration (replacing any user entry with the same name) and instructs the agent to prefer `audio-production` commands unless an ElevenLabs tool is needed. Draft runs disable ElevenLabs MCP tools altogether.
+- Runs wait up to one minute for the MCP server to connect. Missing sign-in fails with `mcp-not-signed-in` (including the sign-in command); a connection timeout fails with `mcp-not-connected`.
 
 ## Python API
 

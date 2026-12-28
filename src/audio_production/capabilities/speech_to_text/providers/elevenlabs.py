@@ -11,13 +11,15 @@ import urllib.request
 
 from pydantic import BaseModel, JsonValue, TypeAdapter
 
-from audio_production.capabilities.speech_to_text.providers import elevenlabs_key
 from audio_production.core.skill import DISTRIBUTION
 from audio_production.schemas import AudioProductionError, SpokenWord, Transcript
 from audio_production.shared.audio import ffmpeg
+from audio_production.shared.elevenlabs_api import refusal, require_key
 
 URL = "https://api.elevenlabs.io/v1/speech-to-text"
 MODEL = "scribe_v3"
+# What the API key needs access to, as ElevenLabs names it.
+ACCESS = "Speech to Text"
 # What it is sent unless the options say otherwise.
 DEFAULTS: dict[str, JsonValue] = {"model_id": MODEL, "timestamps_granularity": "word", "tag_audio_events": False}
 # The options that go in the address, where the rest go in the form.
@@ -56,24 +58,11 @@ class _SentToWebhook(BaseModel):
 _ANSWER: TypeAdapter[_Heard | _Channels | _SentToWebhook] = TypeAdapter(_Heard | _Channels | _SentToWebhook)
 
 
-class _Detail(BaseModel):
-    message: str
-
-
-class _BadValue(BaseModel):
-    loc: list[str | int]
-    msg: str
-
-
-class _Refusal(BaseModel):
-    detail: _Detail | list[_BadValue]
-
-
 def transcribe(path: Path | None, options: Mapping[str, JsonValue]) -> Transcript:
     """Transcribe the file at `path`, or a remote URL specified in `options`."""
     _check(path, options)
     fields = {name: _values(value) for name, value in {**DEFAULTS, **options}.items() if value is not None}
-    key = None if "token" in fields else _require_key()
+    key = None if "token" in fields else require_key("Speech to text", ACCESS)
     with tempfile.TemporaryDirectory(prefix="audio-production-speech-") as folder:
         audio = None if path is None else _audio(path, Path(folder), fields)
         answer, cost = _send(fields, audio, key)
@@ -123,18 +112,6 @@ def _text(value: JsonValue) -> str:
     return value if isinstance(value, str) else json.dumps(value)
 
 
-def _require_key() -> str:
-    key = elevenlabs_key.find()
-    if key is None:
-        raise AudioProductionError(
-            "Speech to text needs an ElevenLabs API key that has access to Speech to Text. Create one at "
-            f"{elevenlabs_key.CREATE_URL}, then set it in the {elevenlabs_key.VARIABLE} environment variable, or save it "
-            "once in the app's settings or with `save_elevenlabs_api_key`.",
-            "no-api-key",
-        )
-    return key
-
-
 def _audio(path: Path, folder: Path, fields: dict[str, list[str]]) -> Path:
     """Transcode `path` into `folder` in the format expected by ElevenLabs."""
     # The account can keep the file's name, so it says nothing of the one the audio came from.
@@ -169,7 +146,9 @@ def _send(fields: dict[str, list[str]], audio: Path | None, key: str | None) -> 
         with urllib.request.urlopen(request, timeout=WAIT_SECONDS) as response:
             return response.read(), response.headers.get(COST_HEADER)
     except urllib.error.HTTPError as error:
-        raise _refused(error, key) from None
+        raise AudioProductionError(
+            f"ElevenLabs could not transcribe it: {refusal(error, key, ACCESS).why}", "transcription-failed"
+        ) from None
     except TimeoutError:
         raise AudioProductionError(
             f"ElevenLabs has not finished within {WAIT_SECONDS // 60} minutes.", "transcription-unfinished"
@@ -216,23 +195,3 @@ def _words(heard: _Heard) -> list[SpokenWord]:
         for word in heard.words
         if word.type != "spacing" and word.start is not None and word.end is not None
     ]
-
-
-def _refused(error: urllib.error.HTTPError, key: str | None) -> AudioProductionError:
-    try:
-        detail = _Refusal.model_validate_json(error.read()).detail
-        if isinstance(detail, _Detail):
-            why = detail.message
-        else:
-            why = " ".join(f"{'.'.join(str(part) for part in each.loc[1:])}: {each.msg}." for each in detail)
-    except (OSError, ValueError):
-        why = f"HTTP {error.code}."
-    check = ""
-    if key is not None:
-        why = why.replace(key, "[key]")
-        if error.code == 401:
-            check = (
-                f" Check that the key in {elevenlabs_key.VARIABLE}, or the saved key when that is not set, is right and "
-                "has access to Speech to Text."
-            )
-    return AudioProductionError(f"ElevenLabs could not transcribe it: {why}{check}", "transcription-failed")

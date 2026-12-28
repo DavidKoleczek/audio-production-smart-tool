@@ -23,7 +23,9 @@ audio-production <command> --help   that command's skill (same output as lib.ski
 
 Full flags, output behavior, and command-specific exit codes live on each feature page:
 
-- [Sound effects](features/sound-effects.md#cli): `produce-sfx`, `create-elevenlabs-sfx`, `create-chatgpt-sfx`, `steer-sfx`, `cancel-sfx`, `read-sfx-activity`, `rename-chat`, `save-sfx`.
+- [Producing audio](features/produce-audio.md#cli): `produce-audio`, `steer-audio`, `cancel-audio`, `read-audio-activity`, `rename-chat`.
+- [Sound effects](features/sound-effects.md#cli): `create-elevenlabs-sfx`, `create-chatgpt-sfx`, `save-sfx`.
+- [Speech](features/speech.md#cli): `list-voices`, `create-elevenlabs-speech`.
 - [Recording](features/recording.md#cli): `record-audio`, `save-track`, `list-recording-devices`.
 - [Speech to text](features/speech-to-text.md#cli): `speech-to-text`.
 - [App](features/app.md#cli): `app`, `mcp`.

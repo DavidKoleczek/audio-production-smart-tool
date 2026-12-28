@@ -13,31 +13,31 @@ Setup asks for:
 - Desktop shortcut, Start menu shortcut, and Start when I sign in.
 - Agent Skill: installed with the [skills CLI](https://github.com/vercel-labs/skills) in `~\.agents\skills` and for each agent chosen.
 
-It installs [uv](https://docs.astral.sh/uv/) when it is missing, then the tool with `uv tool install`, replacing one installed by hand. `audio-production` is on `PATH`. Opening the exe again installs again with what is chosen then.
+It installs [uv](https://docs.astral.sh/uv/) if missing, then installs the tool with `uv tool install`, replacing any manual install. `audio-production` is added to `PATH`. Running the installer again reinstalls with the options you choose.
 
-The tool cannot be replaced or removed while something runs from it, such as an agent making sounds or an agent session's `audio-production mcp`. Setup and updates say what does, and wait for it or stop it.
+The tool cannot be replaced or removed while a process is using it (such as a running agent or `audio-production mcp`). Setup and updates list what is running and can wait for it or stop it.
 
 ## Tray
 
-Opening Audio Production serves the app, opens it in the browser, and puts its icon in the tray. It is served at `http://127.0.0.1:8792`, or at a free port, which is remembered, when another program has that one. Closing the browser tab does not stop it, and the [hotkeys](features/app.md#recording-and-hotkeys) work for as long as it runs.
+Opening Audio Production serves the app, opens it in the browser, and adds an icon to the system tray. It serves at `http://127.0.0.1:8792` (or a remembered free port if 8792 is in use). Closing the browser tab leaves the server running, and global [hotkeys](features/app.md#recording-and-hotkeys) remain active.
 
-Clicking the icon opens the app. Its menu has:
+Clicking the tray icon opens the app. Its menu includes:
 
-- Stop recording: While something is being recorded, which a red dot on the icon shows.
+- Stop recording: Shown while recording is active (indicated by a red dot on the tray icon).
 - Open
-- Start when I sign in: Starts it with Windows, without opening the browser.
+- Start when I sign in: Starts the tray app with Windows without opening the browser.
 - Check for updates
-- Quit: Saves what is being recorded and stops serving the app. Agents started from it go on.
+- Quit: Stops and saves active recordings and exits the server. Running agents continue in the background.
 
-The app's settings also have the version and updates, Start when I sign in, the agents the skill is installed for, and buttons that install an agent provider and sign one in to ElevenLabs.
+The app's settings also show version and updates, Start when I sign in, installed skill agents, and actions to install an agent provider or sign in to ElevenLabs.
 
 ## Updates
 
-The app asks GitHub for the latest release when it starts and once a day, and sends only its own name and version. A newer one is offered in the tray's menu and the app's settings, and puts a dot on the icon.
+The app checks GitHub for the latest release on startup and once a day (sending only its name and version). Available updates appear in the tray menu, in settings, and as a dot on the tray icon.
 
-Updating downloads the new exe, checks it against the SHA-256 GitHub publishes for it, installs it over the app as it was set up, and starts the app again. The app's settings refuse to update while something is being recorded, and the tray asks first.
+Updating downloads the new exe, verifies its SHA-256 hash against the GitHub release, reinstalls with your previous options, and restarts the app. App settings refuse to update during an active recording, and the tray asks before stopping it.
 
-The tool's version comes with the app, so `uv tool upgrade` finds nothing to upgrade.
+Because the tool is bundled with the Windows app, `uv tool upgrade` finds nothing to upgrade.
 
 ## Files and registry
 
@@ -59,8 +59,8 @@ AudioProductionSetup.exe --install [--workspace <dir>] [--agent-provider codex|c
 AudioProductionSetup.exe --uninstall [--quiet]
 ```
 
-- `--install`: Installs what the options name, and asks nothing. Both agent providers are installed unless `--agent-provider` names some. The Agent Skill is updated where it is installed, and is not installed otherwise.
-- `--uninstall`: Asks first, unless `--quiet`.
-- `--install` and `--uninstall --quiet` fail while something runs from the tool, and list it.
+- `--install`: Runs unattended with the given options. Installs both agent providers unless `--agent-provider` is specified. Updates the Agent Skill if already installed.
+- `--uninstall`: Prompts to confirm unless `--quiet` is passed.
+- `--install` and `--uninstall --quiet` fail if a tool process is running and list it.
 
 In PowerShell, add `| Out-Host` to wait for the exe and see what it prints.

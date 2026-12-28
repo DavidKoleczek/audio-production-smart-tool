@@ -14,11 +14,11 @@ from conftest import tone
 import pytest
 
 from audio_production import lib
-from audio_production.capabilities.produce_sfx import produce
-from audio_production.capabilities.produce_sfx.providers import elevenlabs as elevenlabs_provider
-from audio_production.capabilities.produce_sfx.providers import elevenlabs_saving
-from audio_production.capabilities.produce_sfx.storage.calls import RUN_VARIABLE
-from audio_production.capabilities.produce_sfx.storage.files import located
+from audio_production.capabilities.produce_audio import produce
+from audio_production.capabilities.produce_audio.providers import elevenlabs as elevenlabs_provider
+from audio_production.capabilities.produce_audio.providers import elevenlabs_saving
+from audio_production.capabilities.produce_audio.storage.calls import RUN_VARIABLE
+from audio_production.capabilities.produce_audio.storage.files import located
 from audio_production.intelligence.events import EventLog
 from audio_production.intelligence.interface import McpCall, mcp_answer
 from audio_production.intelligence.schemas import (
@@ -29,7 +29,7 @@ from audio_production.intelligence.schemas import (
     McpServer,
     Steering,
 )
-from audio_production.schemas import SFX_MODELS, AgentProvider, AudioProductionError, AudioProvider, SfxCreated
+from audio_production.schemas import SFX_MODELS, AgentProvider, AudioCreated, AudioProductionError, AudioProvider
 from audio_production.shared.runs import runs, store
 
 FLOW = "FLOW1"
@@ -247,15 +247,25 @@ class FakeSfxRun:
 
     async def creates(
         self, name: str, prompt: str | None = None, provider: AudioProvider | None = None, **asked: Any
-    ) -> SfxCreated:
-        """Make a sound as the agent's shell would, in the environment its commands run in, with the audio provider
-        the user selected unless another is named."""
-        call_id = f"call-{uuid.uuid4().hex[:8]}"
-        selected = "Make each sound with `audio-production create-chatgpt-sfx`" in self.request.prompt
+    ) -> AudioCreated:
+        """Make a sound effect as the agent's shell would, with the audio provider the user selected unless another is
+        named."""
+        selected = "Make sound effects with `audio-production create-chatgpt-sfx`" in self.request.prompt
         chatgpt = selected if provider is None else provider == "chatgpt"
-        command = (
-            f'audio-production create-{"chatgpt" if chatgpt else "elevenlabs"}-sfx --name {name} --prompt "{prompt}"'
-        )
+        command = f'create-{"chatgpt" if chatgpt else "elevenlabs"}-sfx --name {name} --prompt "{prompt}"'
+        create = lib.create_chatgpt_sfx if chatgpt else lib.create_elevenlabs_sfx
+        return await self._runs(command, create(name=name, prompt=prompt, workspace=self.request.workspace, **asked))
+
+    async def speaks(self, name: str, text: str | None = None, **asked: Any) -> AudioCreated:
+        """Make speech as the agent's shell would."""
+        command = f"create-elevenlabs-speech --name {name}" + (f' --text "{text}"' if text else "")
+        speaking = lib.create_elevenlabs_speech(name=name, text=text, workspace=self.request.workspace, **asked)
+        return await self._runs(command, speaking)
+
+    async def _runs(self, command: str, making: Coroutine[Any, Any, AudioCreated]) -> AudioCreated:
+        """Run what a command of the agent's does, in the environment its commands run in."""
+        call_id = f"call-{uuid.uuid4().hex[:8]}"
+        command = f"audio-production {command}"
         arguments = {"command": command}
         self.emit("tool_call", f"Bash {command}", tool_call_id=call_id, tool_name="Bash", arguments=arguments)
         # A command takes a moment to start, by when the run has told of it.
@@ -263,8 +273,6 @@ class FakeSfxRun:
         told = store.run_folder(located(self.request.workspace).folder, run_id) / store.EVENTS
         while call_id not in told.read_text(encoding="utf-8"):
             await asyncio.sleep(0.001)
-        create = lib.create_chatgpt_sfx if chatgpt else lib.create_elevenlabs_sfx
-        making = create(name=name, prompt=prompt, workspace=self.request.workspace, **asked)
         with self._shell():
             # A command reads its environment as it starts, and here that is every agent's.
             task = asyncio.Task(making, loop=asyncio.get_running_loop(), eager_start=True)

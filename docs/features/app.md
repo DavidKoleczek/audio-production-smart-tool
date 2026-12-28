@@ -4,18 +4,18 @@ The Audio Production app provides a workspace file explorer, multi-file waveform
 
 ## Serving modes
 
-- Browser host (`audio-production app` or `app_server().open()`): Serves a browser page on `127.0.0.1` (choosing a free port if none is given) that talks to the server at `/mcp` and embeds the view inside a sandbox proxy on a second port, providing a separate origin as required by the MCP Apps specification.
-- MCP App over stdio (`audio-production mcp` or `run_stdio()`): Exposes the MCP server on stdin/stdout for MCP clients. Hosts that render MCP Apps display the view inline; other hosts can call the `open_app` tool to launch the browser host and receive its URL.
-- Windows app: Serves the browser host from the tray. See [Windows app](../07-windows-app.md).
+- Browser host (`audio-production app` or `app_server().open()`): Serves a browser page on `127.0.0.1` (choosing a free port if omitted) that embeds the view inside a sandbox proxy on a second port, as required by the MCP Apps specification.
+- MCP App over stdio (`audio-production mcp` or `run_stdio()`): Exposes the MCP server on stdin and stdout. Hosts that render MCP Apps display the view inline; other hosts can call `open_app` to launch the browser host and get its URL.
+- Windows app: Serves the browser host from the system tray. See [Windows app](../07-windows-app.md).
 - Multiple transports can share one `AppServer` instance and state.
-- If the server temporarily disconnects, the browser view stays open, preserves unsaved UI edits, and resumes syncing once the server answers on the same port again. It loads again when the server that answers is another version of the tool.
+- If the server disconnects temporarily, the browser view stays open, keeps unsaved edits, and reconnects once the server answers on the same port. It reloads if the returning server runs a different version of the tool.
 
 ## Workspaces in the app
 
-- When started without `--workspace`, the browser app reopens the most recently opened workspace that still exists, or prompts to pick one.
+- When started without `--workspace`, the browser app reopens the last opened workspace that still exists, or prompts to pick one.
 - `audio-production mcp` defaults to the current working directory.
-- Switching workspaces in the app updates the recent workspaces list (up to 20 entries, shared across app instances) without writing anything into the opened folder.
-- Folder and file dialogs use Tk in the Python runtime running the app. If Tk is unavailable, the error names the equivalent CLI command (`audio-production app --workspace <folder>` or `audio-production import-audio`).
+- Switching workspaces updates the shared recent list (up to 20 workspaces) without writing anything into the opened folder.
+- Native folder and file dialogs use Tk in the Python runtime running the app. When Tk is unavailable, errors name the equivalent CLI command.
 
 ## Playback and waveforms
 
@@ -23,38 +23,35 @@ The Audio Production app provides a workspace file explorer, multi-file waveform
 - Audio plays directly from workspace files streamed in chunks over MCP resources. Formats browsers cannot decode natively (`.aiff`, `.aif`, and `.wma`) are transcoded to temporary FLAC files automatically.
 - For Windows computer recordings, program lanes display individual program waveforms, play a single program track, and save a track as its own file.
 
-## Chat and references
+## Chat, forms, and references
 
-- Each chat thread shows the runs sharing a `chat` ID. Multiple chats can run agents simultaneously.
-- Sound settings select ElevenLabs or ChatGPT independently of the agent. In an expanded prompt or call dialog, Model starts with the original sound model. Generate and Insert into chat use the selected model and parameters. The inserted settings apply to that message only.
-- Requests from the chat run detached so agents keep working even if the browser tab or app closes. Direct generation calls (`create_elevenlabs_sfx` and `create_chatgpt_sfx`) also finish saving if the page closes.
-- Switching agent provider mid-chat preserves the chat thread and starts a new session with history on the next message.
-- Files can be attached to chat messages and steering messages from:
-  - Workspace audio files.
-  - Previously used references (up to 50 most recent in the workspace).
-  - Pinned files and pinned folders (browsed page by page, excluding hidden entries, symlinks to folders, `node_modules`, and `__pycache__`).
-  - Files chosen via file dialog, dropped, or pasted (uploaded in chunks to a temp folder and cleared once the run starts).
+- Chat threads group related agent runs, and multiple chats can run at once. Requests run detached so agents keep working if the browser tab or app closes.
+- Switch between Sound effect, Speech, and Just Chat modes to choose what the agent focuses on. Just Chat answers questions or works on existing audio, generating new sounds only when asked.
+- In Speech mode, leave Voice on Auto for the agent to pick from your ElevenLabs voices, or pick a voice and preview it. An optional Transcript editor holds exact words to speak and supports `[delivery]` tags.
+- Enable Draft beside Send to have the agent prepare generation forms in tabs without generating audio yet.
+- Add a Sound effect or Speech form directly to any tab to edit settings and generate without an agent (`create_elevenlabs_sfx`, `create_chatgpt_sfx`, or `create_elevenlabs_speech`). Forms persist across reloads and finish generating even if the page closes.
+- Sound effect settings select ElevenLabs or ChatGPT independently of the agent. Switching agent providers mid-chat keeps the thread and starts a new session with its history on the next message.
+- Attach references to chat and steering messages from workspace audio, recent references (up to 50), pinned files and folders, native file dialogs, or drag-and-drop and clipboard paste.
 
 ## Recording and hotkeys
 
-- The app records computer audio or a chosen microphone directly. Recordings started in the app continue across workspace switches and stop and save when `AppServer.close()` runs, or when the server's process ends in any other way.
-- On Windows, global hotkeys start and stop recordings even when another program is in focus, active from `AppServer.open()` until `AppServer.close()`:
+- Record computer audio or a chosen microphone directly in the app. Recordings continue across workspace switches and stop and save when the server closes.
+- On Windows, global hotkeys start and stop recordings even while another program has focus:
   - Record computer: `Ctrl+Alt+F8` (default)
   - Record microphone: `Ctrl+Alt+F9` (default)
   - Stop all recordings: `Ctrl+Alt+F10` (default)
-- Hotkeys can be customized or cleared in settings. Valid hotkeys are any function key except `F12` (reserved by Windows for debuggers), or at least two of `Ctrl`, `Alt`, and `Shift` plus a letter, digit, `Pause`, `Insert`, `Home`, `End`, `PageUp`, or `PageDown`.
-- Windows grants each global hotkey to one application at a time. Settings report if a hotkey is `taken`, `used-twice`, or `not-a-hotkey`.
-- A hotkey-started recording is added to the active tab and skips starting a source that is already recording. Pressing the stop hotkey stops and saves every active recording started in the app.
+- Hotkeys can be customized or cleared in settings. Windows grants each global hotkey to one application at a time, and settings report conflicts or invalid bindings.
+- A hotkey-started recording joins the active tab and skips any source already recording. The stop hotkey stops and saves every active app recording.
 
 ## Keyboard shortcuts and settings
 
 Single-key shortcuts act when focus is outside text inputs, dialogs, menus, and interactive controls:
 
 - `Space`: Play or pause the active audio file in the current tab.
-- `[`: Toggle the left files/chats pane (wide layout, 1100 px and above).
-- `]`: Toggle the chat pane (wide and medium layouts, 640 px and above).
+- `[`: Toggle the left files and chats pane.
+- `]`: Toggle the chat pane.
 
-Theme (`system`, `light`, `dark`), pane sizes, sort orders, resized dialog dimensions, selected microphone, and hotkeys are saved globally per user. Per-workspace UI state (open tabs, collapsed folders/chats, new marks, and chat SFX picks) is stored inside the workspace.
+Global settings (theme, layout, sort orders, microphone, hotkeys, and speech delivery tags) are saved per user. Workspace state (open tabs, collapsed lists, new marks, draft forms, and generation settings) is stored inside the workspace.
 
 See [Tabs](tabs.md), [MCP App reference](../05-mcp-app.md), and [Storage](../06-storage.md).
 

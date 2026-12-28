@@ -12,7 +12,11 @@ from mcp.types import BlobResourceContents
 from audio_production.capabilities.app.hotkeys import RecordingHotkeys
 from audio_production.capabilities.app.recordings import Recordings
 from audio_production.capabilities.app.references import offered
-from audio_production.capabilities.app.resources import read_audio_resource, read_reference_resource
+from audio_production.capabilities.app.resources import (
+    read_audio_resource,
+    read_reference_resource,
+    read_voice_preview_resource,
+)
 from audio_production.capabilities.app.settings import read_app_settings
 from audio_production.capabilities.app.tabs import show_recording
 from audio_production.capabilities.app.windows_app import WindowsAppAddress
@@ -26,6 +30,8 @@ from audio_production.schemas import (
     AgentProvider,
     AgentProviders,
     AppWorkspaces,
+    AudioActivity,
+    AudioCreated,
     AudioImports,
     AudioListing,
     AudioMove,
@@ -37,8 +43,7 @@ from audio_production.schemas import (
     HotkeyAction,
     IntelligenceModels,
     RecordingSource,
-    SfxActivity,
-    SfxCreated,
+    Voices,
 )
 from audio_production.shared.audio.store import directories, resolve_workspace
 from audio_production.shared.runs.runs import Run
@@ -59,16 +64,18 @@ class Shown(NamedTuple):
 @dataclass(frozen=True)
 class Chat:
     """The capabilities the app's chat works with: those that start, talk to, stop, name, and read the agents that
-    make sound effects, the one that makes a sound with no agent, those that list what the agents run on, and the one
+    make sounds, the ones that make a sound effect with no agent, those that list what the agents run on, and the one
     that signs an agent provider in to ElevenLabs."""
 
-    produce_sfx: Callable[..., Awaitable[Run]]
-    create_elevenlabs_sfx: Callable[..., Coroutine[Any, Any, SfxCreated]]
-    create_chatgpt_sfx: Callable[..., Coroutine[Any, Any, SfxCreated]]
-    steer_sfx: Callable[..., None]
-    cancel_sfx: Callable[..., None]
+    produce_audio: Callable[..., Awaitable[Run]]
+    create_elevenlabs_sfx: Callable[..., Coroutine[Any, Any, AudioCreated]]
+    create_chatgpt_sfx: Callable[..., Coroutine[Any, Any, AudioCreated]]
+    create_elevenlabs_speech: Callable[..., Coroutine[Any, Any, AudioCreated]]
+    list_voices: Callable[[], Voices]
+    steer_audio: Callable[..., None]
+    cancel_audio: Callable[..., None]
     rename_chat: Callable[[str, str, Path], str]
-    read_sfx_activity: Callable[[Path, str | None], SfxActivity]
+    read_audio_activity: Callable[[Path, str | None], AudioActivity]
     used_references: Callable[[Path], list[Path]]
     list_intelligence_models: Callable[[], IntelligenceModels]
     list_agent_providers: Callable[[], AgentProviders]
@@ -147,6 +154,8 @@ class Showing:
         self.likely: list[AudioMove] = []
         # The files chosen to attach in the file dialog since the app started, from anywhere on this machine.
         self.chosen: set[Path] = set()
+        # Preview URLs of the user's ElevenLabs voices last listed, by voice ID, so previews never take a client URL.
+        self._voice_previews: dict[str, str] = {}
         self._lock = threading.Lock()
         # Held while a folder dialog is showing, so a second click does not show another.
         self._asking = threading.Lock()
@@ -222,6 +231,27 @@ class Showing:
         """The audio the view asked for at `uri`, of a file the app offers to attach in the workspace `current`."""
         workspace = shown_for(current).workspace
         return read_reference_resource(uri, lambda path: offered(path, self.chosen, workspace))
+
+    def list_voices(self) -> Voices:
+        """The user's ElevenLabs voices, caching their preview URLs for `voice_preview_resource`."""
+        listed = self.chat.list_voices()
+        with self._lock:
+            self._voice_previews = {voice.id: voice.preview_url for voice in listed.voices if voice.preview_url}
+        return listed
+
+    def voice_preview_resource(self, uri: str) -> BlobResourceContents:
+        """The preview clip of one of the user's ElevenLabs voices at `uri`."""
+
+        def url_of(voice_id: str) -> str | None:
+            with self._lock:
+                found = self._voice_previews.get(voice_id)
+            if found is not None:
+                return found
+            self.list_voices()
+            with self._lock:
+                return self._voice_previews.get(voice_id)
+
+        return read_voice_preview_resource(uri, url_of)
 
     def press(self, action: HotkeyAction) -> None:
         """Do what a hotkey is for: record into the workspace shown, unless that is being recorded, or stop."""

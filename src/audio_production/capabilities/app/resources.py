@@ -6,12 +6,16 @@ from collections.abc import Callable
 import contextlib
 import hashlib
 from pathlib import Path
+import shutil
 import tempfile
-from urllib.parse import parse_qs, unquote
+import urllib.error
+from urllib.parse import parse_qs, unquote, urlsplit
+import urllib.request
 
 from mcp.types import BlobResourceContents
 
-from audio_production.capabilities.app.tools import AUDIO_FILE_PREFIX, REFERENCE_PREFIX
+from audio_production.capabilities.app.tools import AUDIO_FILE_PREFIX, REFERENCE_PREFIX, VOICE_PREVIEW_PREFIX
+from audio_production.core.skill import DISTRIBUTION
 from audio_production.schemas import AUDIO_SUFFIXES, AudioListing, AudioProductionError
 from audio_production.shared.audio import ffmpeg
 from audio_production.shared.audio.tracks import track_named
@@ -35,6 +39,8 @@ PART_BYTES = 4 * 1024 * 1024
 PLAYBACK = Path(tempfile.gettempdir()) / "audio-production-playback"
 # A FLAC older than this is cleared by the next app to start, and made again when its file is next played.
 LIFETIME_SECONDS = 24 * 60 * 60
+PREVIEW_WAIT_SECONDS = 20
+PREVIEW_TYPES = {mime: suffix for suffix, mime in AUDIO_TYPES.items()}
 
 
 def is_audio_resource(uri: str) -> bool:
@@ -43,6 +49,10 @@ def is_audio_resource(uri: str) -> bool:
 
 def is_reference_resource(uri: str) -> bool:
     return uri.startswith(REFERENCE_PREFIX)
+
+
+def is_voice_preview_resource(uri: str) -> bool:
+    return uri.startswith(VOICE_PREVIEW_PREFIX)
 
 
 def read_audio_resource(uri: str, listing: AudioListing) -> BlobResourceContents:
@@ -71,6 +81,15 @@ def read_reference_resource(uri: str, offered: Callable[[Path], Path]) -> BlobRe
     if path.suffix.lower() not in AUDIO_SUFFIXES:
         raise AudioProductionError(f"{path} is not an audio file, so it cannot be played.", "not-audio")
     return _part(uri, path, offset)
+
+
+def read_voice_preview_resource(uri: str, preview_url: Callable[[str], str | None]) -> BlobResourceContents:
+    """As `read_audio_resource`, for the preview clip of the voice whose ID `uri` names."""
+    voice_id, offset, _ = _asked(uri, VOICE_PREVIEW_PREFIX)
+    url = preview_url(voice_id)
+    if not url:
+        raise AudioProductionError(f"There is no preview for voice {voice_id!r}.", "no-such-voice")
+    return _part(uri, _preview(url), offset)
 
 
 def _part(uri: str, path: Path, offset: int) -> BlobResourceContents:
@@ -129,4 +148,33 @@ def _flac(path: Path) -> Path:
             partial.replace(kept)
         finally:
             partial.unlink(missing_ok=True)
+    return kept
+
+
+def _preview(url: str) -> Path:
+    """A cached copy of the voice preview at `url`, fetched once and cleaned up with the temporary playback files."""
+    key = hashlib.sha256(url.encode()).hexdigest()[:32]
+    suffix = Path(urlsplit(url).path).suffix.lower()
+    if suffix not in AUDIO_TYPES:
+        suffix = ".mp3"
+    kept = PLAYBACK / f"voice-{key}{suffix}"
+    if kept.is_file():
+        return kept
+    PLAYBACK.mkdir(parents=True, exist_ok=True)
+    request = urllib.request.Request(url, headers={"User-Agent": DISTRIBUTION})
+    with tempfile.NamedTemporaryFile(dir=PLAYBACK, suffix=".partial", delete=False) as file:
+        partial = Path(file.name)
+    try:
+        with urllib.request.urlopen(request, timeout=PREVIEW_WAIT_SECONDS) as response, partial.open("wb") as out:
+            shutil.copyfileobj(response, out)
+            content_type = (response.headers.get("Content-Type") or "").partition(";")[0].strip().lower()
+        picked = PREVIEW_TYPES.get(content_type)
+        if picked and picked != suffix:
+            kept = PLAYBACK / f"voice-{key}{picked}"
+        partial.replace(kept)
+    except (urllib.error.HTTPError, OSError) as error:
+        reason = error.reason if isinstance(error, urllib.error.URLError) else error
+        raise AudioProductionError(f"Could not read the voice preview: {reason}.", "transfer-failed") from None
+    finally:
+        partial.unlink(missing_ok=True)
     return kept

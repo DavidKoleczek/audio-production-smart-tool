@@ -1,6 +1,6 @@
 <h1 align="center">Audio Production Smart Tool</h1>
 
-<p align="center">Make sound effects, record audio, and manage your project's audio in one workspace.</p>
+<p align="center">Make sound effects and speech, record audio, and manage your project's audio in one workspace.</p>
 
 Audio Production is a [Smart Tool](https://github.com/microsoft/amplifier-smart-tools) that you can drive from a coding agent, the command line, Python, or the bundled app.
 
@@ -14,7 +14,7 @@ Audio Production is a [Smart Tool](https://github.com/microsoft/amplifier-smart-
 
    If your agent renders [MCP Apps](https://github.com/modelcontextprotocol/ext-apps), it also registers `audio-production mcp` so the app can open inline.
 
-2. Then ask for the sounds you want:
+1. Then ask for the sounds you want:
 
    > Make a heavy wooden door slamming shut, about 1.5 seconds long, and open it in the app.
 
@@ -27,10 +27,10 @@ Audio Production is a [Smart Tool](https://github.com/microsoft/amplifier-smart-
 Every command works in a workspace (the top-level directory of your project) and keeps audio files in `.audio-production/`.
 Chat history, metadata, and per-program tracks live in `.audio-production/.agents/`, gitignored except for sound records so provenance stays with the project.
 
-- Sound effects: `produce-sfx` runs an agent (via the [OpenAI Codex SDK](https://github.com/openai/codex/tree/main/sdk/python) or [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-python)) in your workspace. Describe what you want and optionally attach reference files; the agent writes prompts for [ElevenLabs](https://elevenlabs.io) or [ChatGPT Sound](https://help.openai.com/en/articles/20001764-generating-sound-in-chatgpt-and-codex), generates and checks takes, saves them into `.audio-production/`, and opens them in an app tab. Follow-up requests continue the same chat to refine takes. When you already have a prompt, `create-elevenlabs-sfx` and `create-chatgpt-sfx` generate directly with no agent.
+- Sound effects and speech: `produce-audio` runs an agent (via the [OpenAI Codex SDK](https://github.com/openai/codex/tree/main/sdk/python) or [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-python)) in your workspace. Describe what you want and optionally attach reference files and the agent will handle working with [ElevenLabs](https://elevenlabs.io) or [ChatGPT Sound](https://help.openai.com/en/articles/20001764-generating-sound-in-chatgpt-and-codex).
 - Recording: `record-audio` captures computer playback (Windows and Linux, with per-program tracks on Windows) or a microphone into `.audio-production/`.
-- Speech to text: `speech-to-text`
-- App: Browse workspace files, play waveforms side by side in tabs, record audio, and chat to generate sounds. It runs in a browser, inline in hosts that render [MCP Apps](https://github.com/modelcontextprotocol/ext-apps), or from the Windows system tray, and updates live as an agent or CLI command works.
+- Speech to text with the CLI and lib via `speech-to-text`
+- App: Browse workspace files, play waveforms side by side in tabs, record audio, and chat to generate sounds. It runs in a browser or inline in hosts that render [MCP Apps](https://github.com/modelcontextprotocol/ext-apps), updating live as an agent or CLI command works.
 
 ## Command line
 
@@ -47,11 +47,14 @@ audio-production mcp
 Workspace commands (default to the current directory, or pass `--workspace <dir>`):
 
 ```bash
-# Make sound effects with an agent (ElevenLabs by default, or --audio-provider chatgpt)
-audio-production produce-sfx "A heavy wooden door slamming shut." --duration-seconds 1.5
+# Make sound effects or speech with an agent
+audio-production produce-audio "A heavy wooden door slamming shut." --duration-seconds 1.5
 
-# Make one sound effect from your own prompt with no agent (or use create-chatgpt-sfx)
+# Eleven Labs SFX (another similar capability for ChatGPT sound is available)
 audio-production create-elevenlabs-sfx --name doors/slam --prompt "Heavy wooden door slamming shut"
+
+# Eleven Labs Speech to text
+audio-production create-elevenlabs-speech --name harbor/welcome --text "Welcome to the harbor." --voice "Harbor Master"
 
 # Record computer playback or a microphone
 audio-production record-audio --source computer
@@ -70,7 +73,7 @@ Every capability except `mcp` is also available in Python through `audio_product
 
 ### Windows app
 
-Download [AudioProductionSetup.exe](https://github.com/DavidKoleczek/audio-production-smart-tool/releases/latest) to install the tool, the skill, and a tray app with updates and global recording hotkeys (see [Windows app](docs/07-windows-app.md)). For more info see [07-windows-app.md](./docs/07-windows-app.md)
+Download [AudioProductionSetup.exe](https://github.com/DavidKoleczek/audio-production-smart-tool/releases/latest) to install the tool, the skill, and a tray app with updates and global recording hotkeys. See [Windows app](docs/07-windows-app.md).
 
 ### Manual install
 
@@ -78,13 +81,13 @@ Prerequisites:
 
 - [uv](https://docs.astral.sh/uv/getting-started/installation/)
 - [Node.js](https://nodejs.org/), for the `npx skills` commands
-- For model-backed sound effects, at least one agent provider:
+- For sounds made by an agent, at least one agent provider:
   - `codex`: the [Codex CLI](https://github.com/openai/codex) signed in with ChatGPT or an API key. See [authentication](https://developers.openai.com/codex/auth).
   - `claude`: `ANTHROPIC_API_KEY`, or another supported [Claude Agent SDK authentication](https://code.claude.com/docs/en/agent-sdk/quickstart) method.
-- For generating audio:
+- For generating sound effects:
   - [ElevenLabs](https://elevenlabs.io): an account signed in once through ElevenLabs's [MCP server](https://elevenlabs.io/docs/eleven-api/resources/mcp-server). No API key is needed.
   - ChatGPT Sound: the `codex` extra, Codex signed in with ChatGPT, and the Sound plugin enabled.
-- For speech to text: an [ElevenLabs API key](https://elevenlabs.io/app/developers/api-keys) with Speech to Text access, set in `ELEVENLABS_API_KEY` or saved in the app settings.
+- For speech and speech to text: an [ElevenLabs API key](https://elevenlabs.io/app/developers/api-keys) in `ELEVENLABS_API_KEY` or saved in app settings (Text to Speech and Voices access for speech; Speech to Text access for transcription).
 
 ffmpeg comes with the tool. Recording, playback, and organizing audio need no agent provider or audio account.
 
@@ -129,7 +132,7 @@ uv tool uninstall audio-production
 ## Documentation
 
 - [Documentation index](docs/01-index.md): All guides, feature pages, and references.
-- [Getting started](docs/02-getting-started.md): Walkthrough from install to your first sound effect.
+- [Getting started](docs/02-getting-started.md): Walkthrough from install to your first sound.
 - [CLI overview](docs/04-cli.md): Flags, exit codes, and full command directory.
 - [Library overview](docs/03-library.md): Python API conventions and function directory.
 - [Windows app](docs/07-windows-app.md): Desktop installer, tray icon, and updates.
