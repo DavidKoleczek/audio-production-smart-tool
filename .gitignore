@@ -1,0 +1,6 @@
+# Website build and dependencies
+website/node_modules/
+website/dist/
+website/.astro/
+
+.DS_Store

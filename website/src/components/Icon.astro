@@ -1,0 +1,79 @@
+---
+const PATHS = {
+  add: ["M12 4v16M4 12h16"],
+  "arrow-right": ["M5 12h13", "M13 6l6 6-6 6"],
+  brackets: ["M8.5 5H5.5v14h3", "M15.5 5h3v14h-3"],
+  chat: ["M3 4.5h18v12.5h-9.5L7 21v-4H3z"],
+  check: ["M4 12.5l5 5L20 6.5"],
+  chevron: ["M6 9l6 6 6-6"],
+  close: ["M5 5l14 14M19 5L5 19"],
+  "computer-audio": [
+    "M3 4.5h18v12H3z",
+    "M8 20.5h8M12 16.5v4",
+    "M8 9.5v2M12 7.75v5.5M16 9.5v2",
+  ],
+  copy: ["M8 8h12v12H8z", "M16 8V4H4v12h4"],
+  grip: [
+    "f:M8 5h2v2H8zM14 5h2v2h-2zM8 11h2v2H8zM14 11h2v2h-2zM8 17h2v2H8zM14 17h2v2h-2z",
+  ],
+  "link-out": ["M14 3.5h6.5V10", "M20.5 3.5l-9 9", "M18 14v6.5H3.5V6H10"],
+  loop: [
+    "M16.5 4.5l3 3-3 3",
+    "M4 11V7.5h15.5",
+    "M7.5 19.5l-3-3 3-3",
+    "M20 13v3.5H4.5",
+  ],
+  microphone: [
+    "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z",
+    "M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7",
+  ],
+  monitor: ["M3 4.5h18v12H3z", "M8 20.5h8M12 16.5v4"],
+  pause: ["f:M6.5 5h4v14h-4zM13.5 5h4v14h-4z"],
+  play: ["f:M7.5 4.5v15l12-7.5z"],
+  sliders: ["M3 7h4M11 7h10M3 17h10M17 17h4", "M7 5h4v4H7zM13 15h4v4h-4z"],
+  speaker: ["M3.5 9.5h4l5-4.5v14l-5-4.5h-4z", "M16 9a4.5 4.5 0 0 1 0 6"],
+  terminal: ["M3 4.5h18v15H3z", "M7 9.5l3 2.5-3 2.5", "M12.5 15H17"],
+  waveform: ["M4 10v4M8 6.5v11M12 3.5v17M16 8v8M20 10v4"],
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+interface Props {
+  name: IconName;
+  size?: number;
+  class?: string;
+}
+
+const { name, size = 16, class: className } = Astro.props;
+const paths = PATHS[name];
+---
+
+<svg
+  viewBox="0 0 24 24"
+  width={size}
+  height={size}
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.5"
+  stroke-linecap="square"
+  stroke-linejoin="miter"
+  aria-hidden="true"
+  class:list={["ui-icon", className]}
+>
+  {
+    paths.map((d) =>
+      d.startsWith("f:") ? (
+        <path d={d.slice(2)} fill="currentColor" stroke="none" />
+      ) : (
+        <path d={d} />
+      ),
+    )
+  }
+</svg>
+
+<style>
+  .ui-icon {
+    display: block;
+    flex-shrink: 0;
+  }
+</style>

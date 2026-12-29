@@ -1,0 +1,257 @@
+---
+import AudioRow from "./AudioRow.astro";
+import { CONTENT } from "../data/content";
+
+const { title, lead, pairs } = CONTENT.providersBand;
+---
+
+<section class="band band--pastel providers-band" aria-labelledby="providers-band-title">
+  <div class="container providers-band__grid">
+    <div class="providers-band__copy">
+      <h2 id="providers-band-title" class="providers-band__title">
+        {title}
+      </h2>
+      <p class="providers-band__lead">
+        {lead}
+      </p>
+    </div>
+
+    <div class="providers-band__media">
+      <div class="app-surface provider-board" data-panel-tabs="providers">
+        <div class="provider-board__tabs" role="tablist" aria-label="Sound effect comparisons">
+          {
+            pairs.map((pair, index) => (
+              <button
+                type="button"
+                role="tab"
+                class:list={["provider-board__tab", index === 0 && "is-active"]}
+                data-tab-btn={pair.id}
+                aria-selected={index === 0 ? "true" : "false"}
+                aria-controls={`provider-panel-${pair.id}`}
+                id={`provider-tab-${pair.id}`}
+              >
+                <span>{pair.title}</span>
+              </button>
+            ))
+          }
+        </div>
+
+        <div class="provider-board__stage">
+          {
+            pairs.map((pair, index) => (
+              <div
+                class:list={["provider-board__panel", index === 0 && "is-active"]}
+                role="tabpanel"
+                id={`provider-panel-${pair.id}`}
+                aria-labelledby={`provider-tab-${pair.id}`}
+                data-tab-panel={pair.id}
+                aria-hidden={index === 0 ? "false" : "true"}
+              >
+                <div class="provider-board__rows">
+                  <AudioRow
+                    clip={pair.eleven.clip}
+                    clipId={`prov-${pair.id}-el`}
+                    folder={pair.eleven.folder}
+                    filename={pair.eleven.filename}
+                    badge={pair.eleven.badge}
+                    badgeTone="accent"
+                    promptText={pair.eleven.prompt}
+                    meta={pair.eleven.meta}
+                  />
+                  <AudioRow
+                    clip={pair.chatgpt.clip}
+                    clipId={`prov-${pair.id}-gpt`}
+                    folder={pair.chatgpt.folder}
+                    filename={pair.chatgpt.filename}
+                    badge={pair.chatgpt.badge}
+                    promptText={pair.chatgpt.prompt}
+                    meta={pair.chatgpt.meta}
+                  />
+                </div>
+              </div>
+            ))
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { initAudioPlayers, pauseAllAudio, redrawWaveforms } from "../lib/audio-player";
+
+  initAudioPlayers();
+
+  document.querySelectorAll<HTMLElement>("[data-panel-tabs='providers']").forEach((root) => {
+    const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-tab-btn]"));
+    const panels = Array.from(root.querySelectorAll<HTMLElement>("[data-tab-panel]"));
+
+    const select = (id: string) => {
+      pauseAllAudio();
+      buttons.forEach((btn) => {
+        const active = btn.dataset.tabBtn === id;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      panels.forEach((panel) => {
+        const active = panel.dataset.tabPanel === id;
+        panel.classList.toggle("is-active", active);
+        panel.setAttribute("aria-hidden", active ? "false" : "true");
+      });
+      requestAnimationFrame(() => redrawWaveforms(root));
+    };
+
+    buttons.forEach((btn, index) => {
+      btn.addEventListener("click", () => {
+        if (btn.dataset.tabBtn) select(btn.dataset.tabBtn);
+      });
+      btn.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const next = buttons[(index + (event.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length];
+        if (next?.dataset.tabBtn) {
+          select(next.dataset.tabBtn);
+          next.focus();
+        }
+      });
+    });
+  });
+</script>
+
+<style>
+  .providers-band {
+    --band-bg: var(--pastel-peach);
+    z-index: 1;
+    background-color: var(--pastel-peach);
+    padding-top: clamp(40px, 5.2vw, 74px);
+    padding-bottom: calc(clamp(40px, 5.2vw, 74px) + var(--radius-band));
+  }
+
+  .providers-band__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.24fr) minmax(0, 0.76fr);
+    gap: clamp(28px, 4vw, 56px);
+    align-items: center;
+  }
+
+  .providers-band__media {
+    order: 1;
+  }
+
+  .providers-band__copy {
+    order: 2;
+    max-width: 440px;
+  }
+
+  .providers-band__title {
+    margin: 0;
+    font-size: clamp(1.875rem, 3vw, 2.5rem);
+    line-height: 1.1;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    color: var(--on-pastel);
+  }
+
+  .providers-band__lead {
+    margin: 14px 0 0;
+    font-size: clamp(0.975rem, 1.15vw, 1.0625rem);
+    line-height: 1.55;
+    color: var(--on-pastel);
+  }
+
+  .provider-board__tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-bottom: 1px solid var(--line);
+    background-color: var(--panel);
+  }
+
+  .provider-board__tab {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 0;
+    background-color: var(--panel);
+    color: var(--ink-muted);
+    font-size: 13px;
+    line-height: 1.25;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color var(--transition-fast),
+      color var(--transition-fast);
+  }
+
+  .provider-board__tab + .provider-board__tab {
+    border-left: 1px solid var(--line);
+  }
+
+  .provider-board__tab:hover {
+    background-color: var(--hover);
+    color: var(--ink);
+  }
+
+  .provider-board__tab.is-active {
+    background-color: var(--accent-soft);
+    color: var(--ink);
+  }
+
+  .provider-board__tab:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--ink);
+    z-index: 1;
+  }
+
+  .provider-board__stage {
+    display: grid;
+    padding: 12px;
+  }
+
+  /* All panels share one cell so switching sounds causes zero height jump. */
+  .provider-board__panel {
+    grid-area: 1 / 1;
+    min-width: 0;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 120ms ease-out;
+  }
+
+  .provider-board__panel.is-active {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+  }
+
+  .provider-board__rows {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  @media (max-width: 960px) {
+    .providers-band__grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 24px;
+    }
+
+    .providers-band__copy {
+      order: 1;
+      max-width: 560px;
+    }
+
+    .providers-band__media {
+      order: 2;
+    }
+  }
+
+  @media (max-width: 520px) {
+    .provider-board__tab {
+      font-size: 12px;
+      padding: 8px 6px;
+    }
+  }
+</style>

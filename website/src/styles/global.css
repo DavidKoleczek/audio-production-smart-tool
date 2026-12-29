@@ -1,0 +1,172 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  margin: 0;
+  background-color: var(--panel);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--panel);
+  color: var(--ink);
+  overflow-x: clip;
+}
+
+main {
+  flex: 0 0 auto;
+}
+
+img,
+video,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: inherit;
+}
+
+::selection {
+  background-color: var(--accent-soft);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.container {
+  width: 100%;
+  max-width: calc(var(--container-max) + var(--gutter) * 2);
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.mono-value {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.mono-annotation {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Stacked colored bands overlap the previous section's lower edge with rounded top corners.
+   Use general sibling + explicit overlap class so component scripts between sections do not break stacking. */
+.band {
+  position: relative;
+  border-radius: var(--radius-band) var(--radius-band) 0 0;
+}
+
+.band ~ .band,
+.band--overlap {
+  margin-top: calc(var(--radius-band) * -1);
+}
+
+.band--pastel {
+  color: var(--on-pastel);
+}
+
+.band--pastel :focus-visible {
+  box-shadow:
+    0 0 0 2px var(--band-bg, var(--panel)),
+    0 0 0 4px var(--on-pastel);
+}
+
+/* Shared button primitives */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--control-lg);
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.btn--ink {
+  background-color: var(--ink);
+  color: var(--panel);
+  border-radius: var(--radius-md);
+  padding-inline: 16px;
+  height: 38px;
+}
+
+.btn--ink:hover {
+  background-color: #242b35;
+}
+
+/* Shared embedded app card frame */
+.app-surface {
+  border: 1px solid color-mix(in srgb, var(--on-pastel) 16%, transparent);
+  border-radius: var(--radius-xl);
+  background-color: var(--canvas);
+  color: var(--ink);
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

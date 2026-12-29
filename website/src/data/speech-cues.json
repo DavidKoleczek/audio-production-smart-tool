@@ -1,0 +1,29 @@
+{
+  "speech/station-broadcast": [
+    { "text": "[measured]", "start": 0.0, "end": 0.12 },
+    { "text": "My", "start": 0.12, "end": 0.37 },
+    { "text": "fellow", "start": 0.37, "end": 0.74 },
+    { "text": "citizens,", "start": 0.74, "end": 1.48 },
+    { "text": "[short pause]", "start": 1.48, "end": 2.18 },
+    { "text": "today", "start": 2.18, "end": 2.65 },
+    { "text": "we", "start": 2.65, "end": 2.84 },
+    { "text": "celebrate", "start": 2.84, "end": 3.37 },
+    { "text": "the", "start": 3.37, "end": 3.55 },
+    { "text": "arrival", "start": 3.55, "end": 4.01 },
+    { "text": "of", "start": 4.01, "end": 4.1 },
+    { "text": "the", "start": 4.1, "end": 4.24 },
+    { "text": "first", "start": 4.24, "end": 4.7 },
+    { "text": "permanent", "start": 4.7, "end": 5.14 },
+    { "text": "residents", "start": 5.14, "end": 5.68 },
+    { "text": "of", "start": 5.68, "end": 5.87 },
+    { "text": "Orbital", "start": 5.87, "end": 6.28 },
+    { "text": "Station.", "start": 6.28, "end": 6.86 },
+    { "text": "[long pause]", "start": 6.86, "end": 7.54 },
+    { "text": "[softly]", "start": 7.54, "end": 7.72 },
+    { "text": "Humanity", "start": 7.72, "end": 8.43 },
+    { "text": "has", "start": 8.43, "end": 8.68 },
+    { "text": "a", "start": 8.68, "end": 8.76 },
+    { "text": "second", "start": 8.76, "end": 9.21 },
+    { "text": "home.", "start": 9.21, "end": 9.72 }
+  ]
+}

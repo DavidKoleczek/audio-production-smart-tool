@@ -1,0 +1,15 @@
+---
+import Layout from "../layouts/Layout.astro";
+import Hero from "../components/Hero.astro";
+import AppShowcase from "../components/AppShowcase.astro";
+import ProvidersShowcase from "../components/ProvidersShowcase.astro";
+import SpeechShowcase from "../components/SpeechShowcase.astro";
+import { SITE_NAME, SITE_TAGLINE } from "../lib/site";
+---
+
+<Layout title={SITE_NAME} description={SITE_TAGLINE} stackedFooter={true}>
+  <Hero />
+  <ProvidersShowcase />
+  <AppShowcase />
+  <SpeechShowcase />
+</Layout>
