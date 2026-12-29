@@ -17,6 +17,14 @@ export const CONTENT = {
     },
   },
 
+  seo: {
+    title: "Audio Production - Sound effects, speech, and recording workspace",
+    description:
+      "Make sound effects and speech, record audio, and manage your project's audio in one workspace. Works with coding agents, CLI, Python, MCP Apps, and Windows.",
+    ogImageAlt:
+      "Audio Production workspace preview showing interactive audio waveforms, ElevenLabs and ChatGPT Sound takes, and a text-to-speech transcript with delivery tags.",
+  },
+
   hero: {
     install: {
       windowsTab: "Windows",

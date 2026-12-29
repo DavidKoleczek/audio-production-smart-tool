@@ -4,10 +4,91 @@ import Hero from "../components/Hero.astro";
 import AppShowcase from "../components/AppShowcase.astro";
 import ProvidersShowcase from "../components/ProvidersShowcase.astro";
 import SpeechShowcase from "../components/SpeechShowcase.astro";
-import { SITE_NAME, SITE_TAGLINE } from "../lib/site";
+import {
+  AMPLIFIER_SMART_TOOLS_URL,
+  DOCS_URL,
+  RELEASES_URL,
+  REPO_URL,
+  SEO_DESCRIPTION,
+  SEO_TITLE,
+  SITE_NAME,
+  absoluteUrl,
+} from "../lib/site";
+
+const siteUrl = absoluteUrl("", Astro.site);
+const ogImageUrl = absoluteUrl("og-image.png", Astro.site);
+const demoVideoUrl = absoluteUrl("media/demo.mp4", Astro.site);
+
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": `${siteUrl}#website`,
+      name: SITE_NAME,
+      url: siteUrl,
+      description: SEO_DESCRIPTION,
+      inLanguage: "en-US",
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": `${siteUrl}#software`,
+      name: SITE_NAME,
+      alternateName: "Audio Production Smart Tool",
+      description: SEO_DESCRIPTION,
+      url: siteUrl,
+      image: ogImageUrl,
+      applicationCategory: "MultimediaApplication",
+      applicationSubCategory: "Audio Production",
+      operatingSystem: "Windows, macOS, Linux",
+      license: "https://opensource.org/licenses/MIT",
+      isAccessibleForFree: true,
+      offers: {
+        "@type": "Offer",
+        price: "0",
+        priceCurrency: "USD",
+      },
+      downloadUrl: RELEASES_URL,
+      softwareHelp: DOCS_URL,
+      sameAs: [REPO_URL],
+      author: {
+        "@type": "Person",
+        name: "David Koleczek",
+        url: "https://github.com/DavidKoleczek",
+      },
+      isPartOf: {
+        "@type": "WebSite",
+        name: "Amplifier Smart Tools",
+        url: AMPLIFIER_SMART_TOOLS_URL,
+      },
+      featureList: [
+        "AI sound effect generation with ElevenLabs and ChatGPT Sound",
+        "Provider-specific prompting skills bundled for coding agents",
+        "Text-to-speech with ElevenLabs voices and inline delivery tags",
+        "Computer playback and microphone recording, with per-program tracks on Windows",
+        "Speech-to-text transcription with word-level timestamps",
+        "Side-by-side waveform playback and prompt refinement in browser, MCP App, or Windows tray",
+        "Python library (audio_production.lib) and CLI (audio-production)",
+      ],
+    },
+    {
+      "@type": "VideoObject",
+      "@id": `${siteUrl}#demo-video`,
+      name: "Audio Production Workspace Demo",
+      description:
+        "Walkthrough of creating and refining sound effects and directed speech with delivery tags in the Audio Production workspace.",
+      thumbnailUrl: [ogImageUrl],
+      contentUrl: demoVideoUrl,
+      uploadDate: "2026-12-29T00:00:00Z",
+      duration: "PT58S",
+      encodingFormat: "video/mp4",
+      inLanguage: "en-US",
+    },
+  ],
+};
 ---
 
-<Layout title={SITE_NAME} description={SITE_TAGLINE} stackedFooter={true}>
+<Layout title={SEO_TITLE} description={SEO_DESCRIPTION} stackedFooter={true} jsonLd={jsonLd}>
   <Hero />
   <ProvidersShowcase />
   <AppShowcase />

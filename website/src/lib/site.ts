@@ -2,6 +2,9 @@ import { CONTENT } from "../data/content";
 
 export const SITE_NAME = CONTENT.site.name;
 export const SITE_TAGLINE = CONTENT.site.taglineLines.join(" ");
+export const SEO_TITLE = CONTENT.seo.title;
+export const SEO_DESCRIPTION = CONTENT.seo.description;
+export const OG_IMAGE_ALT = CONTENT.seo.ogImageAlt;
 
 export const REPO_URL =
   "https://github.com/DavidKoleczek/audio-production-smart-tool";
@@ -18,4 +21,9 @@ export function withBase(path: string): string {
     : `${import.meta.env.BASE_URL}/`;
   const clean = path.replace(/^\/+/, "");
   return `${base}${clean}`;
+}
+
+export function absoluteUrl(path: string, site: URL | undefined): string {
+  const origin = site ?? new URL("https://davidkoleczek.github.io");
+  return new URL(withBase(path), origin).toString();
 }
