@@ -9,7 +9,7 @@ Install:
 - [Git](https://git-scm.com/)
 - [uv](https://docs.astral.sh/uv/getting-started/installation/): Manages Python environments
 - [prek](https://github.com/j178/prek): Used for precommit hooks. Recommended to install through PyPI/uv with `uv tool install prek`. Use `uv tool upgrade prek` to update it.
-- [Node.js](https://nodejs.org/) 22+ and [pnpm](https://pnpm.io/installation)
+- [Node.js](https://nodejs.org/) 22+ and [pnpm](https://pnpm.io/installation), optional: needed for `app/` and `site/website/`.
 - [Rust](https://rustup.rs/), optional for the Windows app.
 - [Codex CLI](https://github.com/openai/codex) [signed in](https://developers.openai.com/codex/auth) with ChatGPT or an API key, for model-backed features through the `codex` agent provider.
 - [`ANTHROPIC_API_KEY` or a cloud provider's credentials](https://code.claude.com/docs/en/agent-sdk/quickstart), for model-backed features through the `claude` agent provider.
@@ -20,11 +20,13 @@ Install:
 
 1. Clone this repository and change into it.
 
-1. Run the development installation script (sets up the uv env, precommit hooks, the app's dependencies, the Windows app's crates, and the `reference/` clones):
+1. Run the development installation script (sets up the uv env, precommit hooks, the app's dependencies, the Windows app's crates, the `reference/` clones, and the `site/` worktree for the `website` branch):
 
    ```bash
    uv run setup-for-dev.py
    ```
+
+   Pass `--no-website` to skip mounting `site/` and installing website dependencies.
 
 ### Essential Development Commands
 
@@ -32,10 +34,10 @@ Install:
 
 #### Precommit hooks
 
-Setup precommit hooks:
+Setup precommit hooks (`--allow-missing-config` lets commits inside the `site/` worktree succeed while keeping hooks active on `main`):
 
 ```bash
-prek install
+prek install --allow-missing-config
 ```
 
 Run precommit hooks manually:
@@ -184,6 +186,41 @@ Without `--sandbox`, the same commands install and uninstall for real.
 The app looks for a newer version on GitHub. To try an update in the sandbox, set `AUDIO_PRODUCTION_SANDBOX_RELEASE` to an address that answers as GitHub's API does for a repository's latest release. It is read only in a sandbox.
 
 In VS Code, the `Windows app (sandbox)` launch configuration debugs setup in the sandbox, and `Windows app tray (sandbox)` debugs the app once it is installed there.
+
+#### Website
+
+The website (`site/website/`) lives on the orphan `website` branch rather than `main`, keeping media and website assets out of tool installs. Locally, `website` is mounted as a gitignored worktree at `site/`.
+
+`uv run setup-for-dev.py` mounts `site/` by default. To mount it manually:
+
+```bash
+git fetch origin website:website
+git worktree add site website
+```
+
+`site/website/` is a standalone [Astro](https://docs.astro.build) site for GitHub Pages. Use its npm scripts rather than invoking `astro` directly:
+
+```bash
+pnpm --dir site/website install --frozen-lockfile
+
+# Serve locally at http://localhost:4321/audio-production-smart-tool/
+pnpm --dir site/website dev
+
+# Build to site/website/dist/ and preview
+pnpm --dir site/website build
+pnpm --dir site/website preview
+```
+
+Pushing to the `website` branch builds and deploys `website/dist/` via `site/.github/workflows/website.yml` (with GitHub Pages source set to GitHub Actions and `website` allowed in the `github-pages` environment). The workflow can also be triggered manually from the GitHub Actions tab.
+
+Commit and push website changes from inside `site/` so they go to the `website` branch:
+
+```bash
+git -C site status
+git -C site add .
+git -C site commit -m "update website"
+git -C site push origin website
+```
 
 #### Releases
 

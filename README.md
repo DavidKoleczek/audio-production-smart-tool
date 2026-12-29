@@ -2,6 +2,12 @@
 
 <p align="center">Make sound effects and speech, record audio, and manage your project's audio in one workspace.</p>
 
+<p align="center">
+  <a href="https://davidkoleczek.github.io/audio-production-smart-tool/">Website</a> |
+  <a href="docs/01-index.md">Documentation</a> |
+  <a href="https://github.com/DavidKoleczek/audio-production-smart-tool/releases/latest">Releases</a>
+</p>
+
 Audio Production is a [Smart Tool](https://github.com/microsoft/amplifier-smart-tools) that you can drive from a coding agent, the command line, Python, or the bundled app.
 
 ## Quickstart

@@ -3,7 +3,9 @@
 .codex/
 .env
 .image-design/
+.video-production/
 reference/
+site/
 temp/
 
 # From https://github.com/github/gitignore/blob/main/Python.gitignore

@@ -3,7 +3,8 @@ Cross-platform script to set up a development environment for the project.
 It assumes that you have installed all the prerequisites listed in CONTRIBUTING.md.
 
 Commands:
-    uv run setup-for-dev.py                  Install every dependency and the precommit hooks, and update `reference/`.
+    uv run setup-for-dev.py                  Install every dependency, precommit hooks, `site/`, and `reference/`.
+    uv run setup-for-dev.py --no-website     Same as above without mounting `site/` or installing website dependencies.
     uv run setup-for-dev.py --update         Only update `reference/`, both its repositories and its documentation.
     uv run setup-for-dev.py --update repos   Only update the repositories, which takes seconds.
     uv run setup-for-dev.py --update docs    Only download the documentation again, which takes a few minutes.
@@ -27,6 +28,8 @@ import urllib.request
 
 ROOT = Path(__file__).parent
 REFERENCE_ROOT = ROOT / "reference"
+WEBSITE_BRANCH = "website"
+WEBSITE_WORKTREE = ROOT / "site"
 ELEVENLABS_ROOT = REFERENCE_ROOT / "elevenlabs"
 AGENT_SKILLS_ROOT = REFERENCE_ROOT / "agent-skills"
 PYTHON_LOCK = ROOT / "uv.lock"
@@ -130,12 +133,20 @@ def main() -> None:
         const="all",
         help="only update reference/: its repositories, its downloaded documentation, or all of it, the default",
     )
-    update = parser.parse_args().update
+    parser.add_argument(
+        "--no-website",
+        action="store_true",
+        help="skip mounting the `website` branch worktree at `site/` and installing its dependencies",
+    )
+    args = parser.parse_args()
+    update = args.update
     if update is None:
         install_python_environment()
         update_references(documentation_tasks(refresh=False) | repository_tasks())
         install_app_dependencies()
         fetch_windows_crates()
+        if not args.no_website:
+            setup_website_worktree()
     elif update == "repos":
         update_references(repository_tasks())
     elif update == "docs":
@@ -149,7 +160,8 @@ def install_python_environment() -> None:
     run("uv", "--version")
     run("prek", "--version")
     run("uv", "sync", "--frozen", "--all-groups")
-    run("prek", "install")
+    # Allow missing precommit config so commits inside the `site/` worktree work without error.
+    run("prek", "install", "--allow-missing-config")
 
 
 def install_app_dependencies() -> None:
@@ -168,6 +180,35 @@ def fetch_windows_crates() -> None:
         print("cargo not found; skipping the Windows app's crates. Install Rust to change the Windows app.")
         return
     run(cargo, "fetch", "--locked", directory=WINDOWS_LOCK.parent)
+
+
+def setup_website_worktree() -> None:
+    """Mount the orphan `website` branch at `site/` and install its dependencies when pnpm is present."""
+    if not WEBSITE_WORKTREE.exists():
+        has_branch = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{WEBSITE_BRANCH}"],
+            cwd=ROOT,
+            capture_output=True,
+        )
+        if has_branch.returncode != 0:
+            fetched = subprocess.run(
+                ["git", "fetch", "origin", f"{WEBSITE_BRANCH}:{WEBSITE_BRANCH}"],
+                cwd=ROOT,
+                capture_output=True,
+            )
+            if fetched.returncode != 0:
+                print(f"Branch `{WEBSITE_BRANCH}` not found locally or on origin; skipping `site/` worktree.")
+                return
+        run("git", "worktree", "add", str(WEBSITE_WORKTREE), WEBSITE_BRANCH)
+
+    website_dir = WEBSITE_WORKTREE / "website"
+    if not (website_dir / "package.json").is_file():
+        return
+    pnpm = shutil.which("pnpm")
+    if pnpm is None:
+        print("pnpm not found; skipping the website's dependencies. Install Node 22+ and pnpm to build the website.")
+        return
+    run(pnpm, "--dir", str(website_dir), "install", "--frozen-lockfile")
 
 
 def run(*command: str, directory: Path = ROOT) -> None:
