@@ -10,6 +10,8 @@
 
 Audio Production is a [Smart Tool](https://github.com/microsoft/amplifier-smart-tools) that you can drive from a coding agent, the command line, Python, or the bundled app.
 
+https://github.com/user-attachments/assets/ac8f9036-f840-4089-9e04-73f860e33ea3
+
 ## Quickstart
 
 1. Ask your agent:
